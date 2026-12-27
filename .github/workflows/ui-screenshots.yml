@@ -1,0 +1,79 @@
+name: UI screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  shots:
+    name: iOS Simulator Screenshots
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen & generate project
+        run: brew install xcodegen && xcodegen generate
+
+      - name: Build for iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project UmrahGuide.xcodeproj -scheme UmrahGuide -configuration Debug \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Boot simulator & capture screenshots
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products -name "UmrahGuide.app" -type d | head -n1)
+          test -n "$APP"
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          picks = []
+          for rt, ds in data.items():
+              if "iOS" not in rt: continue
+              for d in ds:
+                  if "iPhone" in d["name"] and d.get("isAvailable", True):
+                      picks.append((rt, d["name"], d["udid"]))
+          picks.sort(key=lambda x: (x[0], "16" in x[1] or "15" in x[1]), reverse=True)
+          print(picks[0][2] if picks else "")
+          ')
+          test -n "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+
+          capture() {
+            local name="$1" step="$2" yemeni="$3" dark="$4"
+            SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
+            SIMCTL_CHILD_UMRAH_DEMO_STEP="$step" \
+            SIMCTL_CHILD_UMRAH_DEMO_YEMENI="$yemeni" \
+            SIMCTL_CHILD_UMRAH_DEMO_DARK="$dark" \
+              xcrun simctl launch --terminate-running-process "$UDID" com.muzam2.umrahguide
+            sleep 3
+            xcrun simctl io "$UDID" screenshot "shots/${name}.png"
+          }
+
+          capture "01-step1-prepare" 1 0 0
+          capture "02-step3-talbiyah" 3 0 0
+          capture "03-step8-tawaf" 8 0 0
+          capture "04-step8-tawaf-yemeni" 8 1 0
+          capture "05-step8-tawaf-dark" 8 1 1
+          capture "06-step11-sai" 11 0 0
+          ls -lh shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-ios
+          path: shots/*.png
+          if-no-files-found: warn

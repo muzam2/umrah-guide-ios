@@ -1,0 +1,10 @@
+.DS_Store
+*.xcodeproj
+build/
+DerivedData/
+Payload/
+*.ipa
+*.xcresult
+shots/
+out/
+*.log

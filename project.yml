@@ -1,0 +1,103 @@
+name: UmrahGuide
+options:
+  bundleIdPrefix: com.muzam2
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    # Unsigned builds: the IPA is re-signed on device by SideStore / AltStore / Sideloadly.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: ""
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    DEVELOPMENT_TEAM: ""
+
+schemes:
+  UmrahGuide:
+    build:
+      targets:
+        UmrahGuide: all
+        UmrahGuideTests: [test]
+        UmrahGuideUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - UmrahGuideTests
+        - UmrahGuideUITests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
+targets:
+  UmrahGuide:
+    type: application
+    platform: iOS
+    sources:
+      - path: UmrahGuide
+        excludes:
+          - "Info.plist"
+    info:
+      path: UmrahGuide/Info.plist
+      properties:
+        CFBundleDisplayName: Umrah Guide
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocationWhenInUseUsageDescription: Umrah Guide optionally uses your location during Tawaf and Sa'i to count circuits, detect the Green Lights zone, and remind you at your calibrated Yemeni Corner on Rounds 2–7.
+    settings:
+      base:
+        PRODUCT_NAME: UmrahGuide
+        PRODUCT_BUNDLE_IDENTIFIER: com.muzam2.umrahguide
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: "YES"
+
+  UmrahGuideTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: UmrahGuideTests
+    dependencies:
+      - target: UmrahGuide
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.muzam2.umrahguide.tests
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+
+  UmrahGuideUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UmrahGuideUITests
+    dependencies:
+      - target: UmrahGuide
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.muzam2.umrahguide.uitests
+        TEST_TARGET_NAME: UmrahGuide
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
