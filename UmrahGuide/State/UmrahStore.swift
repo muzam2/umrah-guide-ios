@@ -32,13 +32,13 @@ final class UmrahStore: ObservableObject {
 
     init(
         store: UmrahStateStoring = UserDefaultsUmrahStateStore(),
-        haptics: HapticFeedbackPlaying = IOSHapticCueManager(),
+        haptics: HapticFeedbackPlaying? = nil,
         locationManager: LocationTrackerManager? = LocationTrackerManager(),
         clockMs: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         applyLaunchEnvironment: Bool = true
     ) {
         self.store = store
-        self.haptics = haptics
+        self.haptics = haptics ?? IOSHapticCueManager()
         self.locationManager = locationManager
         self.clockMs = clockMs
 
