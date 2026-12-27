@@ -55,6 +55,15 @@ final class UmrahGuideUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Round 2 of 7"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.staticTexts["Between Rukn al-Yamani & Hajar al-Aswad"].exists)
 
+        // 6b. Open Extra Supplications from Tawaf, verify Fortress of the Muslim duas & category filtering
+        scrollToAndTap(app.buttons["tawaf_supplications_button"], in: app)
+        XCTAssertTrue(app.staticTexts["Forgiveness & Complete Well-Being"].waitForExistence(timeout: 4))
+        app.buttons["Forgiveness"].tap()
+        XCTAssertTrue(app.staticTexts["Sayyidul Istighfar (Master Supplication for Forgiveness)"].waitForExistence(timeout: 4))
+        app.buttons["Family"].tap()
+        XCTAssertTrue(app.staticTexts["Mercy for Parents"].waitForExistence(timeout: 4))
+        app.buttons["close_supplications_button"].tap()
+
         // 7. Jump to Step 11 (Sa'i) and verify Safa -> Marwa -> Safa transition
         app.buttons["open_checklist_button"].tap()
         scrollToAndTap(app.buttons["checklist_step_11"], in: app)

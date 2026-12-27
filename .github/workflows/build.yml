@@ -132,6 +132,13 @@ jobs:
           capture "04-step8-tawaf-yemeni" 8 1 0
           capture "05-step8-tawaf-dark" 8 1 1
           capture "06-step11-sai" 11 0 0
+
+          SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
+          SIMCTL_CHILD_UMRAH_DEMO_STEP=8 \
+          SIMCTL_CHILD_UMRAH_DEMO_SUPPLICATIONS=1 \
+            xcrun simctl launch --terminate-running-process "$UDID" com.muzam2.umrahguide
+          sleep 3
+          xcrun simctl io "$UDID" screenshot "shots/07-supplications.png"
           ls -lh shots
 
       - name: Upload Screenshots artifact

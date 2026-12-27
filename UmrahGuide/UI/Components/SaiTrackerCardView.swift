@@ -9,6 +9,7 @@ struct SaiTrackerCardView: View {
     let onToggleGps: () -> Void
     let onIncrementLap: () -> Void
     let onDecrementLap: () -> Void
+    let onOpenSupplications: () -> Void
 
     private var gpsLabel: String {
         switch snapshot.signalQuality {
@@ -144,6 +145,18 @@ struct SaiTrackerCardView: View {
                 .disabled(snapshot.isComplete)
                 .accessibilityIdentifier("complete_sai_lap_button")
             }
+
+            Button(action: onOpenSupplications) {
+                HStack(spacing: 5) {
+                    Image(systemName: "book.pages")
+                        .font(.caption)
+                    Text("Extra Supplications")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundColor(palette.primary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sai_supplications_button")
         }
         .padding(18)
         .background(palette.surface)

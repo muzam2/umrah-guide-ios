@@ -3,6 +3,7 @@ import SwiftUI
 struct UmrahWorkflowView: View {
     @ObservedObject var store: UmrahStore
     @State private var showChecklistSheet = false
+    @State private var showSupplicationsSheet = false
     @State private var showSettingsSheet = false
     @State private var notesExpanded = false
 
@@ -65,7 +66,8 @@ struct UmrahWorkflowView: View {
                                 onCalibrateYemeni: { store.calibrateYemeniCorner() },
                                 onAtYemeniThisRound: { store.markAtYemeniCornerThisRound() },
                                 onClearYemeni: { store.clearYemeniCalibration() },
-                                onMarkStartLine: { store.markBlackStoneStart() }
+                                onMarkStartLine: { store.markBlackStoneStart() },
+                                onOpenSupplications: { showSupplicationsSheet = true }
                             )
                         case .saiCounter:
                             SaiTrackerCardView(
@@ -76,7 +78,8 @@ struct UmrahWorkflowView: View {
                                 isSimulatorRunning: store.isSimulatorRunning,
                                 onToggleGps: { store.toggleGpsTracking() },
                                 onIncrementLap: { store.incrementSaiLap() },
-                                onDecrementLap: { store.decrementSaiLap() }
+                                onDecrementLap: { store.decrementSaiLap() },
+                                onOpenSupplications: { showSupplicationsSheet = true }
                             )
                         case .standard:
                             EmptyView()
@@ -135,6 +138,18 @@ struct UmrahWorkflowView: View {
             bottomActionBar
         }
         .background(palette.background.ignoresSafeArea())
+        .onAppear {
+            if ProcessInfo.processInfo.environment["UMRAH_DEMO_SUPPLICATIONS"] == "1" {
+                showSupplicationsSheet = true
+            }
+        }
+        .sheet(isPresented: $showSupplicationsSheet) {
+            SupplicationsSheetView(
+                showTransliteration: store.showTransliteration,
+                palette: palette
+            )
+            .preferredColorScheme(store.darkMode ? .dark : .light)
+        }
         .sheet(isPresented: $showChecklistSheet) {
             ChecklistSheetView(
                 steps: store.steps,
@@ -177,6 +192,18 @@ struct UmrahWorkflowView: View {
             Spacer()
 
             HStack(spacing: 4) {
+                Button {
+                    showSupplicationsSheet = true
+                } label: {
+                    Image(systemName: "book.pages")
+                        .font(.title3)
+                        .foregroundColor(palette.textPrimary)
+                        .frame(width: 40, height: 40)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Supplications")
+                .accessibilityIdentifier("open_supplications_button")
+
                 Button {
                     showChecklistSheet = true
                 } label: {

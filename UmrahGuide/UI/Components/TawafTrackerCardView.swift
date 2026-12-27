@@ -14,6 +14,7 @@ struct TawafTrackerCardView: View {
     let onAtYemeniThisRound: () -> Void
     let onClearYemeni: () -> Void
     let onMarkStartLine: () -> Void
+    let onOpenSupplications: () -> Void
 
     @State private var showLostCountHelp = false
 
@@ -260,9 +261,22 @@ struct TawafTrackerCardView: View {
                 .accessibilityIdentifier("complete_tawaf_round_button")
             }
 
-            // Lost count helper
+            // Extra Supplications & Lost count helper row
             HStack {
+                Button(action: onOpenSupplications) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "book.pages")
+                            .font(.caption)
+                        Text("Extra Supplications")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundColor(palette.primary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("tawaf_supplications_button")
+
                 Spacer()
+
                 Button(showLostCountHelp ? "Hide lost-count rule" : "Lost count?") {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         showLostCountHelp.toggle()
