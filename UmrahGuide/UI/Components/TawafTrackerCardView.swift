@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TawafTrackerCardView: View {
     let snapshot: TawafTrackerSnapshot
+    let yemeniCompass: CompassYemeniSnapshot
     let madhhab: Madhhab
     let gender: PilgrimGender
     let palette: UmrahPalette
@@ -46,13 +47,28 @@ struct TawafTrackerCardView: View {
 
     private var gpsLabel: String {
         switch snapshot.signalQuality {
-        case .simulated: return "GPS Simulator Active"
-        case .activeMakkah: return "GPS Tracking · Makkah"
-        case .activeLocal: return "GPS Tracking · Local"
+        case .simulated: return "Walk Simulator Active"
+        case .activeMakkah: return "GPS Counter · Makkah"
+        case .activeLocal: return "GPS Counter · Local"
         case .searching: return "GPS Locking…"
         case .weak: return "GPS Weak · Use Buttons"
-        case .off: return "Enable GPS Tracking"
+        case .off: return "Optional: GPS Round Counter"
         }
+    }
+
+    private var compassReadout: String {
+        let live: String
+        if let deg = yemeniCompass.currentHeadingDeg {
+            live = "Compass: \(Int(deg.rounded()))° \(YemeniCornerCompassTracker.cardinalLabel(deg))"
+        } else if yemeniCompass.compassAvailable {
+            live = "Compass: reading magnetometer…"
+        } else {
+            live = "Compass sensor unavailable"
+        }
+        if let target = yemeniCompass.calibratedHeadingDeg {
+            return "\(live) · Target: \(Int(target.rounded()))° \(YemeniCornerCompassTracker.cardinalLabel(target))"
+        }
+        return live
     }
 
     var body: some View {
@@ -106,53 +122,18 @@ struct TawafTrackerCardView: View {
                 .font(.subheadline)
                 .foregroundColor(palette.textSecondary)
 
-            // Silent GPS Tracking Controls
-            HStack(spacing: 8) {
-                Button(action: onToggleGps) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "location.fill")
-                            .font(.subheadline)
-                        Text(gpsLabel)
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 12)
-                    .background((isGpsEnabled || isSimulatorRunning) ? palette.primaryContainer : palette.surfaceVariant)
-                    .foregroundColor((isGpsEnabled || isSimulatorRunning) ? palette.onPrimaryContainer : palette.textPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-
-                if (isGpsEnabled || isSimulatorRunning) && !snapshot.isComplete {
-                    Button(action: onMarkStartLine) {
-                        Text("Mark Start")
-                            .font(.subheadline.weight(.medium))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .foregroundColor(palette.primary)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(palette.outline, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            // Yemeni Corner Calibration & Subsequent-Round Reminder Block
+            // Magnetometer-driven Yemeni Corner Calibration & Notification Card
             if !snapshot.isComplete {
-                let isYemeniNow = snapshot.isYemeniDuaActive
+                let isYemeniNow = yemeniCompass.isYemeniDuaActive
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         HStack(spacing: 6) {
-                            Image(systemName: snapshot.calibratedYemeniCorner != nil ? "checkmark.circle.fill" : "mappin.circle.fill")
+                            Image(systemName: yemeniCompass.isCalibrated ? "checkmark.circle.fill" : "safari.fill")
                                 .foregroundColor(isYemeniNow ? palette.gold : palette.primary)
                             Text(
                                 isYemeniNow
                                     ? "Yemeni Corner — Recite Rabbana atina"
-                                    : (snapshot.calibratedYemeniCorner != nil ? "Yemeni Corner Calibrated" : "Yemeni Corner Calibration")
+                                    : (yemeniCompass.isCalibrated ? "Yemeni Corner Compass Active" : "Yemeni Corner Compass")
                             )
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(isYemeniNow ? palette.onGoldContainer : palette.textPrimary)
@@ -160,7 +141,7 @@ struct TawafTrackerCardView: View {
 
                         Spacer()
 
-                        if snapshot.calibratedYemeniCorner != nil || snapshot.pendingYemeniCalibration {
+                        if yemeniCompass.isCalibrated || yemeniCompass.pendingCalibration {
                             Button("Reset", action: onClearYemeni)
                                 .font(.caption.weight(.semibold))
                                 .foregroundColor(palette.primary)
@@ -168,14 +149,18 @@ struct TawafTrackerCardView: View {
                         }
                     }
 
+                    Text(compassReadout)
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(isYemeniNow ? palette.gold : palette.primary)
+
                     Text(yemeniSubtitle(isYemeniNow: isYemeniNow))
                         .font(.footnote)
                         .foregroundColor(isYemeniNow ? palette.onGoldContainer : palette.textSecondary)
 
-                    if snapshot.calibratedYemeniCorner == nil && !snapshot.pendingYemeniCalibration {
+                    if !yemeniCompass.isCalibrated && !yemeniCompass.pendingCalibration {
                         Button(action: onCalibrateYemeni) {
                             HStack(spacing: 6) {
-                                Image(systemName: "mappin.and.ellipse")
+                                Image(systemName: "safari")
                                 Text("Mark Yemeni Corner")
                                     .font(.subheadline.weight(.semibold))
                             }
@@ -220,6 +205,41 @@ struct TawafTrackerCardView: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(isYemeniNow ? palette.gold : Color.clear, lineWidth: 1.5)
                 )
+            }
+
+            // Optional GPS Round Counter Bar
+            HStack(spacing: 8) {
+                Button(action: onToggleGps) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "location.fill")
+                            .font(.subheadline)
+                        Text(gpsLabel)
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 12)
+                    .background((isGpsEnabled || isSimulatorRunning) ? palette.primaryContainer : palette.surfaceVariant)
+                    .foregroundColor((isGpsEnabled || isSimulatorRunning) ? palette.onPrimaryContainer : palette.textPrimary)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                if (isGpsEnabled || isSimulatorRunning) && !snapshot.isComplete {
+                    Button(action: onMarkStartLine) {
+                        Text("Mark Start")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 12)
+                            .foregroundColor(palette.primary)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(palette.outline, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             Divider()
@@ -303,16 +323,18 @@ struct TawafTrackerCardView: View {
     }
 
     private func yemeniSubtitle(isYemeniNow: Bool) -> String {
-        if isYemeniNow && snapshot.pendingYemeniCalibration {
-            return "Recite Rabbana atina (below) until you complete Round \(snapshot.activeRoundNumber). Waiting for GPS lock to save coordinates for Rounds 2–7."
+        if isYemeniNow && yemeniCompass.pendingCalibration {
+            return "Recite Rabbana atina above until Round \(snapshot.activeRoundNumber) finishes. Locking magnetometer heading…"
         }
         if isYemeniNow {
-            return "Recite Rabbana atina (below) until you reach Hajar al-Aswad. It will clear automatically once Round \(snapshot.activeRoundNumber) is completed."
+            return "Recite Rabbana atina above until you reach Hajar al-Aswad. It clears automatically once Round \(snapshot.activeRoundNumber) completes."
         }
-        if let cal = snapshot.calibratedYemeniCorner {
-            let distStr = snapshot.distanceToYemeniMeters.map { " · \(Int($0.rounded())) m away" } ?? ""
-            return "Saved on Round \(cal.calibratedAtRound)\(distStr). You'll be reminded automatically when approaching on Round \(snapshot.activeRoundNumber)."
+        if yemeniCompass.isCalibrated {
+            if yemeniCompass.hasDepartedOppositeSide {
+                return "Armed — will vibrate & notify as you turn the Yemeni Corner."
+            }
+            return "Arms automatically once you pass the opposite side (Hatim) on Round \(snapshot.activeRoundNumber)."
         }
-        return "On Round 1, tap below when you reach Rukn al-Yamani to save its location and be reminded on Rounds 2–7."
+        return "Uses your phone's compass (no GPS needed). On Round 1, tap below as you turn past Rukn al-Yamani to be notified on Rounds 2–7."
     }
 }

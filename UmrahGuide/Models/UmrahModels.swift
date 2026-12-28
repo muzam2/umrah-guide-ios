@@ -137,12 +137,31 @@ struct LocationFix: Equatable {
 }
 
 struct CalibratedCorner: Codable, Equatable {
-    let latitude: Double
-    let longitude: Double
+    let headingDeg: Double?
+    let latitude: Double?
+    let longitude: Double?
     let bearingFromKaabaDeg: Double?
     let distanceFromKaabaMeters: Double?
     let calibratedAtRound: Int
     let calibratedTimestampMs: Int64
+
+    init(
+        headingDeg: Double? = nil,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
+        bearingFromKaabaDeg: Double? = nil,
+        distanceFromKaabaMeters: Double? = nil,
+        calibratedAtRound: Int,
+        calibratedTimestampMs: Int64
+    ) {
+        self.headingDeg = headingDeg
+        self.latitude = latitude
+        self.longitude = longitude
+        self.bearingFromKaabaDeg = bearingFromKaabaDeg
+        self.distanceFromKaabaMeters = distanceFromKaabaMeters
+        self.calibratedAtRound = calibratedAtRound
+        self.calibratedTimestampMs = calibratedTimestampMs
+    }
 }
 
 enum GpsSignalQuality: Equatable {

@@ -15,10 +15,18 @@ final class UmrahStoreTests: XCTestCase {
         func play(_ cue: HapticCue) { played.append(cue) }
     }
 
+    private final class RecordingNotifier: UmrahAlertNotifying {
+        var authRequested = false
+        var notifiedRounds: [Int] = []
+        var clearCount = 0
+        func requestAuthorizationIfNeeded() { authRequested = true }
+        func notifyYemeniCorner(roundNumber: Int) { notifiedRounds.append(roundNumber) }
+        func clearYemeniCornerNotification() { clearCount += 1 }
+    }
+
     func testPersistenceAcrossStoreRestart() {
         let backing = InMemoryStore()
-        let haptics = RecordingHaptics()
-        let s1 = UmrahStore(store: backing, haptics: haptics, locationManager: nil, applyLaunchEnvironment: false)
+        let s1 = UmrahStore(store: backing, haptics: RecordingHaptics(), notifier: RecordingNotifier(), locationManager: nil, compassManager: nil, applyLaunchEnvironment: false)
 
         s1.toggleChecklistItem("prep_ghusl")
         s1.goToNextStep()
@@ -26,65 +34,72 @@ final class UmrahStoreTests: XCTestCase {
         s1.setMadhhab(.shafii)
         s1.setGender(.women)
 
-        let s2 = UmrahStore(store: backing, haptics: haptics, locationManager: nil, applyLaunchEnvironment: false)
+        let s2 = UmrahStore(store: backing, haptics: RecordingHaptics(), notifier: RecordingNotifier(), locationManager: nil, compassManager: nil, applyLaunchEnvironment: false)
         XCTAssertEqual(s2.currentStepIndex, 2)
         XCTAssertTrue(s2.checkedItemIds.contains("prep_ghusl"))
         XCTAssertEqual(s2.madhhab, .shafii)
         XCTAssertEqual(s2.gender, .women)
     }
 
-    func testYemeniCornerDuaStartsAtCornerAndStopsImmediatelyWhenRoundCompletes() {
+    func testMagnetometerYemeniCornerNotifiesOnRound2WithoutGpsAndClearsOnComplete() {
         var nowMs: Int64 = 1_000_000
         let backing = InMemoryStore()
         let haptics = RecordingHaptics()
-        let store = UmrahStore(store: backing, haptics: haptics, locationManager: nil, clockMs: { nowMs }, applyLaunchEnvironment: false)
+        let notifier = RecordingNotifier()
+        let store = UmrahStore(store: backing, haptics: haptics, notifier: notifier, locationManager: nil, compassManager: nil, clockMs: { nowMs }, applyLaunchEnvironment: false)
 
         let tawafIdx = store.steps.firstIndex(where: { $0.stepType == .tawafCounter })!
         store.goToStep(tawafIdx)
-        store.setGpsTrackingActive(true)
 
-        XCTAssertFalse(store.tawaf.isYemeniDuaActive)
+        // GPS stays OFF the entire time!
+        XCTAssertFalse(store.isGpsTrackingEnabled)
+        XCTAssertFalse(store.yemeniCompass.isYemeniDuaActive)
 
-        for step in 0...18 {
-            store.onLocationFix(UmrahSimulator.tawafPointAtSweep(antiClockwiseSweepDeg: Double(step) * 15.0, timestampMs: nowMs))
-            nowMs += 2500
-        }
-
+        // Round 1: magnetometer reads 45° NE at Yemeni Corner
+        store.onCompassHeading(45.0, timestampMs: nowMs)
         store.calibrateYemeniCorner()
-        XCTAssertNotNil(store.tawaf.calibratedYemeniCorner)
-        XCTAssertTrue(store.tawaf.isYemeniDuaActive)
+        XCTAssertTrue(notifier.authRequested)
+        XCTAssertNotNil(store.yemeniCompass.calibratedHeadingDeg)
+        XCTAssertTrue(store.yemeniCompass.isYemeniDuaActive)
         XCTAssertTrue(haptics.played.contains(.cornerCalibrated))
 
-        // Completing Round 1 stops Yemeni Corner dua immediately
-        nowMs += 5000
+        // Complete Round 1 -> immediately clears Yemeni dua & cancels notification
+        nowMs += 3000
         store.incrementTawafRound()
         XCTAssertEqual(store.tawaf.completedRounds, 1)
-        XCTAssertFalse(store.tawaf.isYemeniDuaActive)
-        XCTAssertFalse(store.isYemeniBannerHighlighted)
+        XCTAssertFalse(store.yemeniCompass.isYemeniDuaActive)
+        XCTAssertGreaterThanOrEqual(notifier.clearCount, 1)
 
-        // Round 2 GPS triggers Yemeni Corner reminder automatically
-        for step in 0...19 {
-            store.onLocationFix(UmrahSimulator.tawafPointAtSweep(antiClockwiseSweepDeg: Double(step) * 15.0, timestampMs: nowMs))
-            nowMs += 2500
+        // Round 2: pass opposite side (225° SW) and return to ~45° NE for >= 0.8s
+        for heading in [315.0, 225.0, 225.0, 135.0] {
+            nowMs += 1500
+            store.onCompassHeading(heading, timestampMs: nowMs)
         }
-        XCTAssertTrue(store.tawaf.isYemeniDuaActive)
+        nowMs += 500; store.onCompassHeading(47.0, timestampMs: nowMs)
+        nowMs += 500; store.onCompassHeading(46.0, timestampMs: nowMs)
+        nowMs += 600; store.onCompassHeading(45.0, timestampMs: nowMs)
+
+        XCTAssertTrue(store.yemeniCompass.isYemeniDuaActive)
         XCTAssertTrue(haptics.played.contains(.yemeniCornerReminder))
+        XCTAssertEqual(notifier.notifiedRounds, [2])
+        XCTAssertTrue(store.isYemeniBannerHighlighted)
 
-        // Round 2 completion via GPS stops Yemeni Corner dua immediately
-        for step in 20...24 {
-            store.onLocationFix(UmrahSimulator.tawafPointAtSweep(antiClockwiseSweepDeg: Double(step * 15 % 360), timestampMs: nowMs))
-            nowMs += 2500
-        }
+        // Complete Round 2 -> immediately stops Yemeni dua & cancels notification
+        let prevClears = notifier.clearCount
+        nowMs += 2000
+        store.incrementTawafRound()
         XCTAssertEqual(store.tawaf.completedRounds, 2)
-        XCTAssertFalse(store.tawaf.isYemeniDuaActive)
-        XCTAssertFalse(store.isYemeniBannerHighlighted)
+        XCTAssertFalse(store.yemeniCompass.isYemeniDuaActive)
+        XCTAssertGreaterThan(notifier.clearCount, prevClears)
     }
 
     func testResetClearsAllState() {
         let backing = InMemoryStore()
-        let store = UmrahStore(store: backing, haptics: RecordingHaptics(), locationManager: nil, applyLaunchEnvironment: false)
+        let notifier = RecordingNotifier()
+        let store = UmrahStore(store: backing, haptics: RecordingHaptics(), notifier: notifier, locationManager: nil, compassManager: nil, applyLaunchEnvironment: false)
 
         store.goToStep(7)
+        store.onCompassHeading(50.0)
         store.setTawafCompletedRounds(3)
         store.calibrateYemeniCorner()
         store.setSaiCompletedLaps(2)
@@ -93,8 +108,9 @@ final class UmrahStoreTests: XCTestCase {
         XCTAssertEqual(store.currentStepIndex, 0)
         XCTAssertEqual(store.tawaf.completedRounds, 0)
         XCTAssertEqual(store.sai.completedLaps, 0)
-        XCTAssertNil(store.tawaf.calibratedYemeniCorner)
-        XCTAssertFalse(store.tawaf.isYemeniDuaActive)
+        XCTAssertNil(store.yemeniCompass.calibratedHeadingDeg)
+        XCTAssertFalse(store.yemeniCompass.isYemeniDuaActive)
         XCTAssertTrue(store.checkedItemIds.isEmpty)
+        XCTAssertGreaterThanOrEqual(notifier.clearCount, 1)
     }
 }

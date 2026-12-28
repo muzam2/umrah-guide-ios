@@ -8,6 +8,7 @@ final class UmrahStore: ObservableObject {
     @Published var currentStepIndex: Int = 0
     @Published var checkedItemIds: Set<String> = []
     @Published var tawaf: TawafTrackerSnapshot = TawafTrackerSnapshot()
+    @Published var yemeniCompass: CompassYemeniSnapshot = CompassYemeniSnapshot()
     @Published var sai: SaiTrackerSnapshot = SaiTrackerSnapshot()
     @Published var madhhab: Madhhab = .hanafi
     @Published var gender: PilgrimGender = .men
@@ -21,37 +22,50 @@ final class UmrahStore: ObservableObject {
 
     private let store: UmrahStateStoring
     private let haptics: HapticFeedbackPlaying
+    private let notifier: UmrahAlertNotifying
     private let locationManager: LocationTrackerManager?
+    private let compassManager: CompassHeadingManager?
     private let clockMs: () -> Int64
 
     private let tawafTracker = TawafLocationTracker()
+    private let yemeniCompassTracker = YemeniCornerCompassTracker()
     private let saiTracker = SaiLocationTracker()
 
     private var simulatorTask: Task<Void, Never>?
     private var bannerTask: Task<Void, Never>?
+    private var dwellCheckTask: Task<Void, Never>?
 
     init(
         store: UmrahStateStoring = UserDefaultsUmrahStateStore(),
         haptics: HapticFeedbackPlaying? = nil,
+        notifier: UmrahAlertNotifying? = nil,
         locationManager: LocationTrackerManager? = LocationTrackerManager(),
+        compassManager: CompassHeadingManager? = CompassHeadingManager(),
         clockMs: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         applyLaunchEnvironment: Bool = true
     ) {
         self.store = store
         self.haptics = haptics ?? IOSHapticCueManager()
+        self.notifier = notifier ?? IOSUmrahAlertNotifier()
         self.locationManager = locationManager
+        self.compassManager = compassManager
         self.clockMs = clockMs
 
         let saved = store.load()
-        tawafTracker.restoreState(
+        tawafTracker.restoreState(completedRounds: saved.tawafCompletedRounds)
+        yemeniCompassTracker.restoreState(
             completedRounds: saved.tawafCompletedRounds,
-            calibratedYemeni: saved.calibratedYemeniCorner
+            corner: saved.calibratedYemeniCorner
         )
+        if let cm = compassManager {
+            yemeniCompassTracker.setCompassAvailable(cm.isAvailable)
+        }
         saiTracker.restoreState(completedLaps: saved.saiCompletedLaps)
 
         self.currentStepIndex = max(0, min(steps.count - 1, saved.currentStepIndex))
         self.checkedItemIds = Set(saved.checkedItemIds)
         self.tawaf = tawafTracker.snapshot()
+        self.yemeniCompass = yemeniCompassTracker.snapshot()
         self.sai = saiTracker.snapshot()
         self.madhhab = saved.madhhab
         self.gender = saved.gender
@@ -76,9 +90,17 @@ final class UmrahStore: ObservableObject {
             }
         )
 
+        compassManager?.configure { [weak self] headingDeg in
+            Task { @MainActor in
+                guard let self, !self.isSimulatorRunning else { return }
+                self.onCompassHeading(headingDeg)
+            }
+        }
+
         if applyLaunchEnvironment {
             configureFromLaunchEnvironment()
         }
+        syncCompassLifecycle()
     }
 
     var currentStep: UmrahStep {
@@ -93,6 +115,15 @@ final class UmrahStore: ObservableObject {
     }
     var overallProgress: Double {
         Double(currentStepIndex + 1) / Double(steps.count)
+    }
+
+    private func syncCompassLifecycle() {
+        guard let cm = compassManager else { return }
+        if currentStep.stepType == .tawafCounter {
+            _ = cm.start()
+        } else {
+            cm.stop()
+        }
     }
 
     // MARK: - Navigation & Checklist
@@ -113,6 +144,7 @@ final class UmrahStore: ObservableObject {
         let clamped = max(0, min(steps.count - 1, index))
         stopSimulatorIfStepChanged(clamped)
         currentStepIndex = clamped
+        syncCompassLifecycle()
         persist()
     }
 
@@ -155,18 +187,77 @@ final class UmrahStore: ObservableObject {
     func resetUmrah() {
         stopSimulator()
         tawafTracker.reset()
+        yemeniCompassTracker.reset()
         saiTracker.reset()
+        notifier.clearYemeniCornerNotification()
         bannerTask?.cancel()
         currentStepIndex = 0
         checkedItemIds = []
         tawaf = tawafTracker.snapshot()
+        yemeniCompass = yemeniCompassTracker.snapshot()
         sai = saiTracker.snapshot()
         isYemeniBannerHighlighted = false
+        syncCompassLifecycle()
         showBanner("Started a fresh Umrah session", isYemeni: false)
         persist()
     }
 
-    // MARK: - Tawaf Controls & Yemeni Corner Calibration
+    // MARK: - Magnetometer / Compass Heading Input for Yemeni Corner
+
+    func onCompassHeading(_ headingDeg: Double, timestampMs: Int64? = nil) {
+        guard currentStep.stepType == .tawafCounter else { return }
+        let ts = timestampMs ?? clockMs()
+        let events = yemeniCompassTracker.onHeadingUpdate(headingDeg, timestampMs: ts)
+        var shouldPersist = false
+
+        for event in events {
+            switch event {
+            case let .cornerCalibrated(corner):
+                haptics.play(.cornerCalibrated)
+                let deg = Int((corner.headingDeg ?? 0).rounded())
+                let dir = corner.headingDeg.map { YemeniCornerCompassTracker.cardinalLabel($0) } ?? ""
+                let nextRound = min(7, corner.calibratedAtRound + 1)
+                showBanner(
+                    "Yemeni Corner calibrated (\(deg)° \(dir)). You'll be notified on Rounds \(nextRound)–7.",
+                    isYemeni: true,
+                    autoDismissSeconds: 7
+                )
+                shouldPersist = true
+            case let .cornerReached(roundNumber, _):
+                dwellCheckTask?.cancel()
+                handleYemeniCornerReached(roundNumber: roundNumber)
+            }
+        }
+        // Schedule dwell check so holding the phone steady at the corner still fires reliably
+        if yemeniCompassTracker.isDwellPending && dwellCheckTask == nil {
+            dwellCheckTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.dwellCheckTask = nil
+                if case let .cornerReached(roundNumber, _) = self.yemeniCompassTracker.checkPendingDwell(nowMs: self.clockMs()) {
+                    self.handleYemeniCornerReached(roundNumber: roundNumber)
+                    self.yemeniCompass = self.yemeniCompassTracker.snapshot()
+                }
+            }
+        } else if !yemeniCompassTracker.isDwellPending {
+            dwellCheckTask?.cancel()
+            dwellCheckTask = nil
+        }
+        yemeniCompass = yemeniCompassTracker.snapshot()
+        if shouldPersist { persist() }
+    }
+
+    private func handleYemeniCornerReached(roundNumber: Int) {
+        haptics.play(.yemeniCornerReminder)
+        notifier.notifyYemeniCorner(roundNumber: roundNumber)
+        showBanner(
+            "Yemeni Corner (Round \(roundNumber)) — recite Rabbana atina until the Black Stone",
+            isYemeni: true,
+            autoDismissSeconds: 30
+        )
+    }
+
+    // MARK: - Tawaf Controls & Magnetometer Yemeni Corner Calibration
 
     func incrementTawafRound() {
         let next = min(7, tawaf.completedRounds + 1)
@@ -183,14 +274,17 @@ final class UmrahStore: ObservableObject {
         let clamped = max(0, min(7, rounds))
         let prev = tawaf.completedRounds
         tawafTracker.onManualRoundSet(clamped, nowMs: clockMs())
+        yemeniCompassTracker.onRoundCountChanged(clamped)
+        notifier.clearYemeniCornerNotification()
+
         if clamped >= 7 {
             checkedItemIds.insert("tawaf_all7")
         }
-        // Immediately stop any active Yemeni Corner dua & banner when round finishes
         bannerTask?.cancel()
         activeBannerMessage = nil
         isYemeniBannerHighlighted = false
         tawaf = tawafTracker.snapshot()
+        yemeniCompass = yemeniCompassTracker.snapshot()
         if clamped > prev {
             haptics.play(.roundCompleted)
         }
@@ -208,25 +302,26 @@ final class UmrahStore: ObservableObject {
     }
 
     func calibrateYemeniCorner() {
-        if !isGpsTrackingEnabled && !isSimulatorRunning, let lm = locationManager, lm.isAuthorized {
-            lm.start()
-        }
-        let event = tawafTracker.calibrateYemeniCorner(nowMs: clockMs())
+        notifier.requestAuthorizationIfNeeded()
+        _ = compassManager?.start()
+        let event = yemeniCompassTracker.calibrate(nowMs: clockMs())
         checkedItemIds.insert("tawaf_yemeni_cal")
-        tawaf = tawafTracker.snapshot()
+        yemeniCompass = yemeniCompassTracker.snapshot()
         isYemeniBannerHighlighted = true
         haptics.play(.cornerCalibrated)
 
-        if case let .yemeniCornerCalibrated(corner) = event {
+        if case let .cornerCalibrated(corner) = event {
+            let deg = Int((corner.headingDeg ?? 0).rounded())
+            let dir = corner.headingDeg.map { YemeniCornerCompassTracker.cardinalLabel($0) } ?? ""
             let nextRound = min(7, corner.calibratedAtRound + 1)
             showBanner(
-                "Yemeni Corner saved! You'll be reminded here on Rounds \(nextRound)–7.",
+                "Yemeni Corner saved (\(deg)° \(dir))! You'll be notified here on Rounds \(nextRound)–7.",
                 isYemeni: true,
                 autoDismissSeconds: 7
             )
         } else {
             showBanner(
-                "Yemeni Corner marked — recite Rabbana atina until the Black Stone.",
+                "Yemeni Corner marked — reading compass heading… Recite Rabbana atina until the Black Stone.",
                 isYemeni: true,
                 autoDismissSeconds: 6
             )
@@ -235,23 +330,26 @@ final class UmrahStore: ObservableObject {
     }
 
     func markAtYemeniCornerThisRound() {
-        tawafTracker.triggerYemeniCornerForCurrentRound()
-        haptics.play(.yemeniCornerReminder)
+        notifier.requestAuthorizationIfNeeded()
+        yemeniCompassTracker.triggerManuallyForCurrentRound()
         let round = tawaf.activeRoundNumber
-        tawaf = tawafTracker.snapshot()
+        haptics.play(.yemeniCornerReminder)
+        notifier.notifyYemeniCorner(roundNumber: round)
+        yemeniCompass = yemeniCompassTracker.snapshot()
         showBanner(
             "Yemeni Corner (Round \(round)) — recite Rabbana atina until the Black Stone",
             isYemeni: true,
-            autoDismissSeconds: 10
+            autoDismissSeconds: 20
         )
     }
 
     func clearYemeniCalibration() {
-        tawafTracker.clearYemeniCalibration()
+        yemeniCompassTracker.clearCalibration()
+        notifier.clearYemeniCornerNotification()
         bannerTask?.cancel()
         activeBannerMessage = nil
         isYemeniBannerHighlighted = false
-        tawaf = tawafTracker.snapshot()
+        yemeniCompass = yemeniCompassTracker.snapshot()
         persist()
     }
 
@@ -285,7 +383,7 @@ final class UmrahStore: ObservableObject {
         persist()
     }
 
-    // MARK: - GPS Location
+    // MARK: - Optional GPS Location
 
     func toggleGpsTracking() {
         if isSimulatorRunning {
@@ -329,32 +427,19 @@ final class UmrahStore: ObservableObject {
             switch event {
             case let .roundCompletedByGps(completedRounds):
                 haptics.play(.roundCompleted)
+                yemeniCompassTracker.onRoundCountChanged(completedRounds)
+                notifier.clearYemeniCornerNotification()
                 if completedRounds >= 7 {
                     checkedItemIds.insert("tawaf_all7")
                 }
                 bannerTask?.cancel()
                 activeBannerMessage = nil
                 isYemeniBannerHighlighted = false
+                yemeniCompass = yemeniCompassTracker.snapshot()
                 let msg = completedRounds >= 7
                     ? "GPS: All 7 circuits of Tawaf completed!"
                     : "GPS: Round \(completedRounds) completed — starting Round \(completedRounds + 1)"
                 showBanner(msg, isYemeni: false)
-                shouldPersist = true
-            case let .yemeniCornerApproaching(currentRound, _):
-                haptics.play(.yemeniCornerReminder)
-                showBanner(
-                    "Yemeni Corner (Round \(currentRound)) — recite Rabbana atina until the Black Stone",
-                    isYemeni: true,
-                    autoDismissSeconds: 15
-                )
-            case let .yemeniCornerCalibrated(corner):
-                haptics.play(.cornerCalibrated)
-                let nextRound = min(7, corner.calibratedAtRound + 1)
-                showBanner(
-                    "Yemeni Corner location locked for Rounds \(nextRound)–7",
-                    isYemeni: true,
-                    autoDismissSeconds: 6
-                )
                 shouldPersist = true
             case .blackStoneLineReached:
                 break
@@ -391,7 +476,7 @@ final class UmrahStore: ObservableObject {
         if shouldPersist { persist() }
     }
 
-    // MARK: - Built-in Walk Simulator
+    // MARK: - Built-in Walk & Compass Simulator
 
     func toggleSimulator() {
         if isSimulatorRunning {
@@ -413,7 +498,7 @@ final class UmrahStore: ObservableObject {
         saiTracker.setTrackingEnabled(true, simulated: true)
         tawaf = tawafTracker.snapshot()
         sai = saiTracker.snapshot()
-        showBanner("GPS Walk Simulator active — try tapping Mark Yemeni Corner on Round 1!", isYemeni: false)
+        showBanner("Walk & Compass Simulator active — tap Mark Yemeni Corner on Round 1!", isYemeni: false)
 
         simulatorTask = Task { [weak self] in
             guard let self else { return }
@@ -433,6 +518,10 @@ final class UmrahStore: ObservableObject {
                         antiClockwiseSweepDeg: tawafAngle,
                         timestampMs: simTime
                     )
+                    let radialBearing = GeoMath.normalizeDegrees(GeoMath.defaultBlackStoneBearingDeg - tawafAngle)
+                    let walkHeading = GeoMath.normalizeDegrees(radialBearing - 90.0)
+                    self.onCompassHeading(walkHeading, timestampMs: simTime)
+                    self.onCompassHeading(walkHeading, timestampMs: simTime + 1300)
                     self.handleTawafFix(fix)
                     tawafAngle = (tawafAngle + 15.0).truncatingRemainder(dividingBy: 360.0)
                     simTime += 2500
@@ -506,7 +595,7 @@ final class UmrahStore: ObservableObject {
                 checkedItemIds: Array(checkedItemIds),
                 tawafCompletedRounds: tawaf.completedRounds,
                 saiCompletedLaps: sai.completedLaps,
-                calibratedYemeniCorner: tawaf.calibratedYemeniCorner,
+                calibratedYemeniCorner: yemeniCompassTracker.calibratedCorner(),
                 madhhab: madhhab,
                 gender: gender,
                 darkMode: darkMode,
@@ -516,17 +605,18 @@ final class UmrahStore: ObservableObject {
         )
     }
 
-    /// Supports deterministic UI screenshot capture and XCUITest resets via launch environment.
     private func configureFromLaunchEnvironment() {
         let env = ProcessInfo.processInfo.environment
         if env["UMRAH_RESET_ON_LAUNCH"] == "1" {
             tawafTracker.reset()
+            yemeniCompassTracker.reset()
             saiTracker.reset()
             currentStepIndex = 0
             checkedItemIds = []
             darkMode = false
             showTransliteration = true
             tawaf = tawafTracker.snapshot()
+            yemeniCompass = yemeniCompassTracker.snapshot()
             sai = saiTracker.snapshot()
             activeBannerMessage = nil
             isYemeniBannerHighlighted = false
@@ -538,11 +628,9 @@ final class UmrahStore: ObservableObject {
             currentStepIndex = max(0, min(steps.count - 1, stepNum - 1))
         }
         if env["UMRAH_DEMO_YEMENI"] == "1" {
-            let fix = UmrahSimulator.tawafPointAtSweep(antiClockwiseSweepDeg: 270.0, timestampMs: clockMs())
-            tawafTracker.setTrackingEnabled(true, simulated: true)
-            _ = tawafTracker.onLocationUpdate(fix)
-            _ = tawafTracker.calibrateYemeniCorner(nowMs: clockMs())
-            tawaf = tawafTracker.snapshot()
+            _ = yemeniCompassTracker.onHeadingUpdate(45.0, timestampMs: clockMs())
+            _ = yemeniCompassTracker.calibrate(nowMs: clockMs())
+            yemeniCompass = yemeniCompassTracker.snapshot()
             activeBannerMessage = "Yemeni Corner (Round 2) — recite Rabbana atina until the Black Stone"
             isYemeniBannerHighlighted = true
         }

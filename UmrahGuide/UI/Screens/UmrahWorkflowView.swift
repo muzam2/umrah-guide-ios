@@ -50,11 +50,25 @@ struct UmrahWorkflowView: View {
                                 .foregroundColor(palette.textSecondary)
                         }
 
+                        // Surface Rabbana atina immediately at the top while at the Yemeni Corner;
+                        // it vanishes automatically as soon as the round completes.
+                        if step.stepType == .tawafCounter && store.yemeniCompass.isYemeniDuaActive,
+                           let yemeniDua = step.duas.first(where: { $0.id == "dua_yemeni_corner" }) {
+                            DuaCardView(
+                                dua: yemeniDua,
+                                palette: palette,
+                                showTransliteration: store.showTransliteration,
+                                highlighted: true,
+                                badgeText: "Recite Until Black Stone · Yemeni Corner"
+                            )
+                        }
+
                         // Counter card for Tawaf or Sa'i
                         switch step.stepType {
                         case .tawafCounter:
                             TawafTrackerCardView(
                                 snapshot: store.tawaf,
+                                yemeniCompass: store.yemeniCompass,
                                 madhhab: store.madhhab,
                                 gender: store.gender,
                                 palette: palette,
@@ -85,19 +99,12 @@ struct UmrahWorkflowView: View {
                             EmptyView()
                         }
 
-                        // Context-Aware Duas:
-                        // On Tawaf, Rabbana atina (dua_yemeni_corner) is ONLY shown while between
-                        // Rukn al-Yamani and Hajar al-Aswad and immediately disappears once the round completes.
+                        // Context-Aware Duas (on Tawaf, dua_yemeni_corner is shown above the counter when active)
                         ForEach(visibleDuas) { dua in
-                            let highlightYemeni = step.stepType == .tawafCounter &&
-                                store.tawaf.isYemeniDuaActive &&
-                                dua.id == "dua_yemeni_corner"
                             DuaCardView(
                                 dua: dua,
                                 palette: palette,
-                                showTransliteration: store.showTransliteration,
-                                highlighted: highlightYemeni,
-                                badgeText: highlightYemeni ? "Recite Until Black Stone · Yemeni Corner" : nil
+                                showTransliteration: store.showTransliteration
                             )
                         }
 
@@ -170,10 +177,7 @@ struct UmrahWorkflowView: View {
 
     private var visibleDuas: [DuaItem] {
         guard step.stepType == .tawafCounter else { return step.duas }
-        let yemeniActive = store.tawaf.isYemeniDuaActive
-        return step.duas.filter { dua in
-            dua.id != "dua_yemeni_corner" || yemeniActive
-        }
+        return step.duas.filter { $0.id != "dua_yemeni_corner" }
     }
 
     private var topHeader: some View {
