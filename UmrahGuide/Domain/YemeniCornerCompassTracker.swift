@@ -48,7 +48,7 @@ final class YemeniCornerCompassTracker {
     private var dwellStartMs: Int64? = nil
 
     init(
-        smoothingAlpha: Double = 0.65,
+        smoothingAlpha: Double = 0.75,
         departureThresholdDeg: Double = 100.0,
         matchToleranceDeg: Double = 24.0,
         resetToleranceDeg: Double = 32.0,
