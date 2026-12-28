@@ -55,7 +55,8 @@ final class UmrahStore: ObservableObject {
         tawafTracker.restoreState(completedRounds: saved.tawafCompletedRounds)
         yemeniCompassTracker.restoreState(
             completedRounds: saved.tawafCompletedRounds,
-            corner: saved.calibratedYemeniCorner
+            corner: saved.calibratedYemeniCorner,
+            autoCountEnabled: saved.compassAutoRoundCounter
         )
         if let cm = compassManager {
             yemeniCompassTracker.setCompassAvailable(cm.isAvailable)
@@ -225,7 +226,26 @@ final class UmrahStore: ObservableObject {
                 shouldPersist = true
             case let .cornerReached(roundNumber, _):
                 dwellCheckTask?.cancel()
+                dwellCheckTask = nil
                 handleYemeniCornerReached(roundNumber: roundNumber)
+            case let .roundCompletedByCompass(completedRounds):
+                dwellCheckTask?.cancel()
+                dwellCheckTask = nil
+                tawafTracker.onManualRoundSet(completedRounds, nowMs: ts)
+                notifier.clearYemeniCornerNotification()
+                haptics.play(.roundCompleted)
+                if completedRounds >= 7 {
+                    checkedItemIds.insert("tawaf_all7")
+                }
+                bannerTask?.cancel()
+                activeBannerMessage = nil
+                isYemeniBannerHighlighted = false
+                tawaf = tawafTracker.snapshot()
+                let msg = completedRounds >= 7
+                    ? "Compass: All 7 circuits of Tawaf completed!"
+                    : "Compass: Round \(completedRounds) completed — starting Round \(completedRounds + 1)"
+                showBanner(msg, isYemeni: false)
+                shouldPersist = true
             }
         }
         // Schedule dwell check so holding the phone steady at the corner still fires reliably
@@ -270,11 +290,19 @@ final class UmrahStore: ObservableObject {
         setTawafCompletedRounds(prev, feedbackMessage: nil)
     }
 
+    func toggleCompassAutoRoundCounter() {
+        let next = !yemeniCompass.autoCountRoundsEnabled
+        yemeniCompassTracker.setAutoCountRoundsEnabled(next)
+        yemeniCompass = yemeniCompassTracker.snapshot()
+        persist()
+    }
+
     func setTawafCompletedRounds(_ rounds: Int, feedbackMessage: String? = nil) {
         let clamped = max(0, min(7, rounds))
         let prev = tawaf.completedRounds
-        tawafTracker.onManualRoundSet(clamped, nowMs: clockMs())
-        yemeniCompassTracker.onRoundCountChanged(clamped)
+        let now = clockMs()
+        tawafTracker.onManualRoundSet(clamped, nowMs: now)
+        yemeniCompassTracker.onRoundCountChanged(clamped, nowMs: now)
         notifier.clearYemeniCornerNotification()
 
         if clamped >= 7 {
@@ -296,9 +324,11 @@ final class UmrahStore: ObservableObject {
 
     func markBlackStoneStart() {
         tawafTracker.markStartLine()
+        yemeniCompassTracker.markRoundStartHeading(nowMs: clockMs())
         haptics.play(.cornerCalibrated)
         tawaf = tawafTracker.snapshot()
-        showBanner("Hajar al-Aswad starting line marked", isYemeni: false)
+        yemeniCompass = yemeniCompassTracker.snapshot()
+        showBanner("Hajar al-Aswad starting line & heading marked", isYemeni: false)
     }
 
     func calibrateYemeniCorner() {
@@ -427,7 +457,7 @@ final class UmrahStore: ObservableObject {
             switch event {
             case let .roundCompletedByGps(completedRounds):
                 haptics.play(.roundCompleted)
-                yemeniCompassTracker.onRoundCountChanged(completedRounds)
+                yemeniCompassTracker.onRoundCountChanged(completedRounds, nowMs: fix.timestampMs)
                 notifier.clearYemeniCornerNotification()
                 if completedRounds >= 7 {
                     checkedItemIds.insert("tawaf_all7")
@@ -600,7 +630,8 @@ final class UmrahStore: ObservableObject {
                 gender: gender,
                 darkMode: darkMode,
                 showTransliteration: showTransliteration,
-                keepScreenOn: keepScreenOn
+                keepScreenOn: keepScreenOn,
+                compassAutoRoundCounter: yemeniCompass.autoCountRoundsEnabled
             )
         )
     }

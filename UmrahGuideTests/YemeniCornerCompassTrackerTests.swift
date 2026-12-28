@@ -94,4 +94,89 @@ final class YemeniCornerCompassTrackerTests: XCTestCase {
             return false
         })
     }
+
+    func testBackupMagnetometerRoundsCounterCountsAllSevenCircuitsAndClearsYemeniDua() {
+        let tracker = YemeniCornerCompassTracker(
+            dwellDurationMs: 800,
+            minRoundDurationMs: 10_000,
+            postManualCooldownMs: 10_000
+        )
+        var t: Int64 = 100_000
+        var compassRounds = 0
+
+        _ = tracker.onHeadingUpdate(315.0, timestampMs: t)
+
+        for round in 1...7 {
+            let headings = [315.0, 270.0, 225.0, 180.0, 135.0, 90.0, 45.0, 45.0, 0.0, 315.0]
+            for h in headings {
+                t += 2500
+                let evs = tracker.onHeadingUpdate(h, timestampMs: t)
+                if round == 1 && h == 45.0 && !tracker.snapshot().isCalibrated {
+                    _ = tracker.calibrate(nowMs: t)
+                }
+                for ev in evs {
+                    if case .roundCompletedByCompass = ev {
+                        compassRounds += 1
+                        XCTAssertFalse(tracker.snapshot().isYemeniDuaActive)
+                    }
+                }
+            }
+        }
+
+        XCTAssertEqual(compassRounds, 7)
+    }
+
+    func testFastSpinUnderMinDurationDoesNotFalseTriggerBackupRoundCounter() {
+        let tracker = YemeniCornerCompassTracker(minRoundDurationMs: 10_000)
+        var t: Int64 = 100_000
+        for h in [315.0, 225.0, 135.0, 45.0, 315.0] {
+            t += 400
+            let evs = tracker.onHeadingUpdate(h, timestampMs: t)
+            XCTAssertFalse(evs.contains {
+                if case .roundCompletedByCompass = $0 { return true }
+                return false
+            })
+        }
+    }
+
+    func testYemeniCalibrationAnchorsBackupRoundFinishAtBlackStone90DegPastCorner() {
+        let tracker = YemeniCornerCompassTracker(
+            dwellDurationMs: 800,
+            minRoundDurationMs: 10_000,
+            postManualCooldownMs: 10_000
+        )
+        var t: Int64 = 200_000
+
+        // Round 1: calibrate Yemeni Corner facing 45° NE
+        _ = tracker.onHeadingUpdate(45.0, timestampMs: t)
+        _ = tracker.calibrate(nowMs: t)
+        XCTAssertTrue(tracker.snapshot().isYemeniDuaActive)
+
+        // Tap Complete Round 1 while still facing 45° NE
+        t += 5000
+        tracker.onRoundCountChanged(1, nowMs: t)
+        XCTAssertFalse(tracker.snapshot().isYemeniDuaActive)
+
+        // Round 2: turn onto Side 1 (315°), Side 2 (225°), Side 3 (135°)
+        for h in [315.0, 270.0, 225.0, 180.0, 135.0, 90.0] {
+            t += 2000
+            XCTAssertTrue(tracker.onHeadingUpdate(h, timestampMs: t).isEmpty)
+        }
+
+        // Turn onto Side 4 (45° NE, Yemeni Corner) -> fires Yemeni Corner, NOT round completion!
+        t += 1000
+        let e1 = tracker.onHeadingUpdate(45.0, timestampMs: t)
+        XCTAssertFalse(e1.contains { if case .roundCompletedByCompass = $0 { return true }; return false })
+        t += 1000
+        let e2 = tracker.onHeadingUpdate(45.0, timestampMs: t)
+        XCTAssertTrue(e2.contains { if case .cornerReached(2, _) = $0 { return true }; return false })
+        XCTAssertFalse(e2.contains { if case .roundCompletedByCompass = $0 { return true }; return false })
+        XCTAssertTrue(tracker.snapshot().isYemeniDuaActive)
+
+        // Turn 90° anti-clockwise past Black Stone onto Side 1 (315° NW) -> backup counter completes Round 2!
+        t += 2000
+        let e3 = tracker.onHeadingUpdate(315.0, timestampMs: t)
+        XCTAssertTrue(e3.contains { if case .roundCompletedByCompass(2) = $0 { return true }; return false })
+        XCTAssertFalse(tracker.snapshot().isYemeniDuaActive)
+    }
 }

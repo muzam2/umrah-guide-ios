@@ -9,12 +9,12 @@ struct TawafTrackerCardView: View {
     let isGpsEnabled: Bool
     let isSimulatorRunning: Bool
     let onToggleGps: () -> Void
+    let onToggleCompassRounds: () -> Void
     let onIncrementRound: () -> Void
     let onDecrementRound: () -> Void
     let onCalibrateYemeni: () -> Void
     let onAtYemeniThisRound: () -> Void
     let onClearYemeni: () -> Void
-    let onMarkStartLine: () -> Void
     let onOpenSupplications: () -> Void
 
     @State private var showLostCountHelp = false
@@ -47,12 +47,12 @@ struct TawafTrackerCardView: View {
 
     private var gpsLabel: String {
         switch snapshot.signalQuality {
-        case .simulated: return "Walk Simulator Active"
-        case .activeMakkah: return "GPS Counter · Makkah"
-        case .activeLocal: return "GPS Counter · Local"
-        case .searching: return "GPS Locking…"
-        case .weak: return "GPS Weak · Use Buttons"
-        case .off: return "Optional: GPS Round Counter"
+        case .simulated: return "Sim Active"
+        case .activeMakkah: return "GPS Makkah"
+        case .activeLocal: return "GPS Local"
+        case .searching: return "GPS Lock…"
+        case .weak: return "GPS Weak"
+        case .off: return "GPS Off"
         }
     }
 
@@ -113,8 +113,11 @@ struct TawafTrackerCardView: View {
                 }
             }
 
-            if !snapshot.isComplete && (isGpsEnabled || isSimulatorRunning) {
-                ProgressView(value: snapshot.currentRoundProgress)
+            if !snapshot.isComplete && (isGpsEnabled || isSimulatorRunning || yemeniCompass.autoCountRoundsEnabled) {
+                let barProgress = (isGpsEnabled || isSimulatorRunning)
+                    ? max(snapshot.currentRoundProgress, yemeniCompass.compassRoundProgress)
+                    : yemeniCompass.compassRoundProgress
+                ProgressView(value: barProgress)
                     .tint(palette.primary)
             }
 
@@ -207,17 +210,38 @@ struct TawafTrackerCardView: View {
                 )
             }
 
-            // Optional GPS Round Counter Bar
+            // Backup Magnetometer Auto-Round Counter + Optional GPS Bar
             HStack(spacing: 8) {
-                Button(action: onToggleGps) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "location.fill")
-                            .font(.subheadline)
-                        Text(gpsLabel)
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
+                Button(action: onToggleCompassRounds) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "safari.fill")
+                            .font(.caption)
+                        Text(
+                            yemeniCompass.autoCountRoundsEnabled
+                                ? "Compass Rounds (\(yemeniCompass.compassSweepDegrees)°)"
+                                : "Compass Rounds Off"
+                        )
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 10)
+                    .background(yemeniCompass.autoCountRoundsEnabled ? palette.primaryContainer : palette.surfaceVariant)
+                    .foregroundColor(yemeniCompass.autoCountRoundsEnabled ? palette.onPrimaryContainer : palette.textPrimary)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("toggle_compass_rounds_button")
+
+                Button(action: onToggleGps) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "location.fill")
+                            .font(.caption)
+                        Text(gpsLabel)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                    }
                     .padding(.vertical, 10)
                     .padding(.horizontal, 12)
                     .background((isGpsEnabled || isSimulatorRunning) ? palette.primaryContainer : palette.surfaceVariant)
@@ -225,21 +249,6 @@ struct TawafTrackerCardView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
-
-                if (isGpsEnabled || isSimulatorRunning) && !snapshot.isComplete {
-                    Button(action: onMarkStartLine) {
-                        Text("Mark Start")
-                            .font(.subheadline.weight(.medium))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .foregroundColor(palette.primary)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(palette.outline, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
             }
 
             Divider()

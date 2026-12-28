@@ -41,17 +41,19 @@ final class UmrahGuideUITests: XCTestCase {
         app.buttons["open_checklist_button"].tap()
         scrollToAndTap(app.buttons["checklist_step_8"], in: app)
 
-        // 4. Verify Tawaf starts on Round 1 and Rabbana atina is NOT shown yet
+        // 4. Verify Tawaf starts on Round 1, Compass Rounds pill exists, and Rabbana atina is NOT shown yet
         XCTAssertTrue(app.staticTexts["Round 1 of 7"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["toggle_compass_rounds_button"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.staticTexts["Between Rukn al-Yamani & Hajar al-Aswad"].exists)
 
-        // 5. Mark Yemeni Corner -> Rabbana atina appears
+        // 5. Mark Yemeni Corner -> Rabbana atina + quick Reached Black Stone button appear at top
         scrollToAndTap(app.buttons["mark_yemeni_corner_button"], in: app)
         XCTAssertTrue(app.staticTexts["Yemeni Corner — Recite Rabbana atina"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["Between Rukn al-Yamani & Hajar al-Aswad"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["quick_complete_tawaf_round_button"].waitForExistence(timeout: 4))
 
-        // 6. Complete Round 1 -> Round advances to 2 AND Yemeni Corner dua immediately disappears!
-        scrollToAndTap(app.buttons["complete_tawaf_round_button"], in: app)
+        // 6. Tap quick Reached Black Stone button -> Round advances to 2 AND Yemeni Corner dua immediately disappears!
+        app.buttons["quick_complete_tawaf_round_button"].tap()
         XCTAssertTrue(app.staticTexts["Round 2 of 7"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.staticTexts["Between Rukn al-Yamani & Hajar al-Aswad"].exists)
 

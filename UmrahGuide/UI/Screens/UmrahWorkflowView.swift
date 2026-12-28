@@ -50,17 +50,32 @@ struct UmrahWorkflowView: View {
                                 .foregroundColor(palette.textSecondary)
                         }
 
-                        // Surface Rabbana atina immediately at the top while at the Yemeni Corner;
-                        // it vanishes automatically as soon as the round completes.
+                        // Surface Rabbana atina immediately at the top while at the Yemeni Corner
+                        // with a quick one-tap Complete Round button so the pilgrim never needs to scroll.
                         if step.stepType == .tawafCounter && store.yemeniCompass.isYemeniDuaActive,
                            let yemeniDua = step.duas.first(where: { $0.id == "dua_yemeni_corner" }) {
-                            DuaCardView(
-                                dua: yemeniDua,
-                                palette: palette,
-                                showTransliteration: store.showTransliteration,
-                                highlighted: true,
-                                badgeText: "Recite Until Black Stone · Yemeni Corner"
-                            )
+                            VStack(spacing: 10) {
+                                DuaCardView(
+                                    dua: yemeniDua,
+                                    palette: palette,
+                                    showTransliteration: store.showTransliteration,
+                                    highlighted: true,
+                                    badgeText: "Recite Until Black Stone · Yemeni Corner"
+                                )
+                                Button {
+                                    store.incrementTawafRound()
+                                } label: {
+                                    Text("Reached Black Stone · Complete Round \(store.tawaf.activeRoundNumber)")
+                                        .font(.body.weight(.semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 48)
+                                        .background(palette.primary)
+                                        .foregroundColor(palette.onPrimary)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("quick_complete_tawaf_round_button")
+                            }
                         }
 
                         // Counter card for Tawaf or Sa'i
@@ -75,12 +90,12 @@ struct UmrahWorkflowView: View {
                                 isGpsEnabled: store.isGpsTrackingEnabled,
                                 isSimulatorRunning: store.isSimulatorRunning,
                                 onToggleGps: { store.toggleGpsTracking() },
+                                onToggleCompassRounds: { store.toggleCompassAutoRoundCounter() },
                                 onIncrementRound: { store.incrementTawafRound() },
                                 onDecrementRound: { store.decrementTawafRound() },
                                 onCalibrateYemeni: { store.calibrateYemeniCorner() },
                                 onAtYemeniThisRound: { store.markAtYemeniCornerThisRound() },
                                 onClearYemeni: { store.clearYemeniCalibration() },
-                                onMarkStartLine: { store.markBlackStoneStart() },
                                 onOpenSupplications: { showSupplicationsSheet = true }
                             )
                         case .saiCounter:
