@@ -13,8 +13,8 @@ permissions:
 jobs:
   build-and-test:
     name: iOS Build, Tests, IPA & Screenshots
-    runs-on: macos-15-intel
-    timeout-minutes: 30
+    runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -100,11 +100,13 @@ jobs:
             -destination "platform=iOS Simulator,id=$UDID" \
             -derivedDataPath build-sim \
             -resultBundlePath test-results.xcresult \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 120 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            2>&1 | tee test.log | grep -E "error:|Test Case|Test Suite|Executed|BUILD|TEST" || true
+            2>&1 | tee test.log | grep -E "error:|Test Case|Test Suite|Executed|BUILD|TEST|Failing|Assertion" || true
           grep -q "TEST SUCCEEDED" test.log
 
       - name: Capture Simulator Screenshots

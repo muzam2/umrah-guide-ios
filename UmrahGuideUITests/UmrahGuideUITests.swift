@@ -46,8 +46,13 @@ final class UmrahGuideUITests: XCTestCase {
         XCTAssertTrue(app.buttons["toggle_compass_rounds_button"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.staticTexts["Between Rukn al-Yamani & Hajar al-Aswad"].exists)
 
-        // 5. Mark Yemeni Corner -> Rabbana atina + quick Reached Black Stone button appear at top
+        // 5. Mark Yemeni Corner -> dismiss iOS notification permission dialog if prompted -> Rabbana atina + quick button appear
         scrollToAndTap(app.buttons["mark_yemeni_corner_button"], in: app)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allowBtn = springboard.alerts.buttons["Allow"]
+        if allowBtn.waitForExistence(timeout: 3) {
+            allowBtn.tap()
+        }
         XCTAssertTrue(app.staticTexts["Yemeni Corner — Recite Rabbana atina"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["Between Rukn al-Yamani & Hajar al-Aswad"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["quick_complete_tawaf_round_button"].waitForExistence(timeout: 4))
