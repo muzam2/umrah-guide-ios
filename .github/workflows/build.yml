@@ -136,6 +136,25 @@ jobs:
           capture "06-step11-sai" 11 0 0
 
           SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
+          SIMCTL_CHILD_UMRAH_DEMO_MODE=selector \
+            xcrun simctl launch --terminate-running-process "$UDID" com.muzam2.umrahguide
+          sleep 3
+          xcrun simctl io "$UDID" screenshot "shots/00-mode-selector.png"
+
+          SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
+          SIMCTL_CHILD_UMRAH_DEMO_MODE=tawaf \
+            xcrun simctl launch --terminate-running-process "$UDID" com.muzam2.umrahguide
+          sleep 3
+          xcrun simctl io "$UDID" screenshot "shots/08-tawaf-only.png"
+
+          SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
+          SIMCTL_CHILD_UMRAH_DEMO_MODE=tawaf \
+          SIMCTL_CHILD_UMRAH_DEMO_TAWAF_COMPLETE=1 \
+            xcrun simctl launch --terminate-running-process "$UDID" com.muzam2.umrahguide
+          sleep 3
+          xcrun simctl io "$UDID" screenshot "shots/09-tawaf-only-complete.png"
+
+          SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
           SIMCTL_CHILD_UMRAH_DEMO_STEP=8 \
           SIMCTL_CHILD_UMRAH_DEMO_SUPPLICATIONS=1 \
             xcrun simctl launch --terminate-running-process "$UDID" com.muzam2.umrahguide

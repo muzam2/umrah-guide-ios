@@ -49,6 +49,7 @@ final class UmrahStoreTests: XCTestCase {
         let store = UmrahStore(store: backing, haptics: haptics, notifier: notifier, locationManager: nil, compassManager: nil, clockMs: { nowMs }, applyLaunchEnvironment: false)
 
         let tawafIdx = store.steps.firstIndex(where: { $0.stepType == .tawafCounter })!
+        store.selectMode(.umrah)
         store.goToStep(tawafIdx)
 
         // GPS stays OFF the entire time!
@@ -112,5 +113,38 @@ final class UmrahStoreTests: XCTestCase {
         XCTAssertFalse(store.yemeniCompass.isYemeniDuaActive)
         XCTAssertTrue(store.checkedItemIds.isEmpty)
         XCTAssertGreaterThanOrEqual(notifier.clearCount, 1)
+    }
+
+    func testModeSelectorAndStandaloneTawafOnlyEndAtTawaf() {
+        var nowMs: Int64 = 1_000_000
+        let backing = InMemoryStore()
+        let store = UmrahStore(store: backing, haptics: RecordingHaptics(), notifier: RecordingNotifier(), locationManager: nil, compassManager: nil, clockMs: { nowMs }, applyLaunchEnvironment: false)
+
+        // Starts on Mode Selector (selectedMode == nil)
+        XCTAssertNil(store.selectedMode)
+        XCTAssertFalse(store.isTawafActive)
+
+        // Select Tawaf Only -> activates standalone Tawaf compass immediately
+        store.selectMode(.tawafOnly)
+        XCTAssertEqual(store.selectedMode, .tawafOnly)
+        XCTAssertTrue(store.isTawafActive)
+        XCTAssertFalse(store.isSaiActive)
+
+        // Magnetometer Yemeni Corner works identically inside Tawaf Only mode
+        store.onCompassHeading(45.0, timestampMs: nowMs)
+        store.calibrateYemeniCorner()
+        XCTAssertTrue(store.yemeniCompass.isYemeniDuaActive)
+
+        // Complete all 7 rounds -> Tawaf Only ends cleanly at Tawaf
+        nowMs += 3000
+        store.setTawafCompletedRounds(7)
+        XCTAssertTrue(store.tawaf.isComplete)
+        XCTAssertFalse(store.yemeniCompass.isYemeniDuaActive)
+
+        // Finish Tawaf Only -> resets Tawaf and returns to Mode Selector
+        store.finishTawafOnlyAndReturnHome()
+        XCTAssertNil(store.selectedMode)
+        XCTAssertEqual(store.tawaf.completedRounds, 0)
+        XCTAssertNil(store.yemeniCompass.calibratedHeadingDeg)
     }
 }

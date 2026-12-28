@@ -27,6 +27,25 @@ final class UmrahGuideUITests: XCTestCase {
         app.launchEnvironment["UMRAH_RESET_ON_LAUNCH"] = "1"
         app.launch()
 
+        // 0. First screen is Mode Selector (Tawaf Only vs Complete Umrah)
+        XCTAssertTrue(app.buttons["select_tawaf_only_button"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["select_complete_umrah_button"].exists)
+
+        // 0b. Enter standalone Tawaf Only mode -> verify it runs Tawaf & ends cleanly at Tawaf
+        app.buttons["select_tawaf_only_button"].tap()
+        XCTAssertTrue(app.staticTexts["TAWAF ONLY"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Round 1 of 7"].exists)
+        XCTAssertFalse(app.buttons["next_step_button"].exists)
+        for _ in 1...7 {
+            scrollToAndTap(app.buttons["complete_tawaf_round_button"], in: app)
+        }
+        XCTAssertTrue(app.buttons["finish_tawaf_only_button"].waitForExistence(timeout: 5))
+        app.buttons["finish_tawaf_only_button"].tap()
+
+        // Back on Mode Selector! Now select Complete Umrah
+        XCTAssertTrue(app.buttons["select_complete_umrah_button"].waitForExistence(timeout: 5))
+        app.buttons["select_complete_umrah_button"].tap()
+
         // 1. Step 1 renders cleanly
         XCTAssertTrue(app.staticTexts["Step 1 of 12"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Preparation & Personal Hygiene"].exists)

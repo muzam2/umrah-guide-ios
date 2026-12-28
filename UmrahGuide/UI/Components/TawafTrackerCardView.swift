@@ -6,6 +6,7 @@ struct TawafTrackerCardView: View {
     let madhhab: Madhhab
     let gender: PilgrimGender
     let palette: UmrahPalette
+    var isStandaloneMode: Bool = false
     let isGpsEnabled: Bool
     let isSimulatorRunning: Bool
     let onToggleGps: () -> Void
@@ -24,11 +25,17 @@ struct TawafTrackerCardView: View {
     }
 
     private var paceHint: String {
+        if snapshot.isComplete && isStandaloneMode {
+            return "All 7 circuits complete! You may pray 2 sunnah rak'ahs near Maqam Ibrahim and drink Zamzam."
+        }
         if snapshot.isComplete {
             if gender == .men && madhhab != .maliki {
                 return "All 7 rounds done. Cover your right shoulder before praying 2 rak'ahs."
             }
             return "All 7 rounds done. Proceed to pray 2 rak'ahs near Maqam Ibrahim."
+        }
+        if isStandaloneMode {
+            return "Walk anti-clockwise at a calm, steady pace · Keep the Kaaba on your left"
         }
         if gender == .men && snapshot.activeRoundNumber <= 3 {
             if madhhab == .maliki {

@@ -5,6 +5,7 @@ import SwiftUI
 final class UmrahStore: ObservableObject {
     let steps: [UmrahStep] = UmrahGuideContent.steps
 
+    @Published var selectedMode: AppMode? = nil
     @Published var currentStepIndex: Int = 0
     @Published var checkedItemIds: Set<String> = []
     @Published var tawaf: TawafTrackerSnapshot = TawafTrackerSnapshot()
@@ -63,6 +64,7 @@ final class UmrahStore: ObservableObject {
         }
         saiTracker.restoreState(completedLaps: saved.saiCompletedLaps)
 
+        self.selectedMode = saved.selectedMode
         self.currentStepIndex = max(0, min(steps.count - 1, saved.currentStepIndex))
         self.checkedItemIds = Set(saved.checkedItemIds)
         self.tawaf = tawafTracker.snapshot()
@@ -108,6 +110,18 @@ final class UmrahStore: ObservableObject {
         steps[max(0, min(steps.count - 1, currentStepIndex))]
     }
 
+    var tawafStep: UmrahStep {
+        steps.first(where: { $0.stepType == .tawafCounter }) ?? steps[0]
+    }
+
+    var isTawafActive: Bool {
+        selectedMode == .tawafOnly || (selectedMode == .umrah && currentStep.stepType == .tawafCounter)
+    }
+
+    var isSaiActive: Bool {
+        selectedMode == .umrah && currentStep.stepType == .saiCounter
+    }
+
     var isFirstStep: Bool { currentStepIndex <= 0 }
     var isLastStep: Bool { currentStepIndex >= steps.count - 1 }
     var nextStep: UmrahStep? {
@@ -120,11 +134,66 @@ final class UmrahStore: ObservableObject {
 
     private func syncCompassLifecycle() {
         guard let cm = compassManager else { return }
-        if currentStep.stepType == .tawafCounter {
+        if isTawafActive {
             _ = cm.start()
         } else {
             cm.stop()
         }
+    }
+
+    // MARK: - Mode Selection (Tawaf Only vs Complete Umrah)
+
+    func selectMode(_ mode: AppMode) {
+        if mode == .tawafOnly && tawafTracker.snapshot().isComplete {
+            tawafTracker.reset()
+            yemeniCompassTracker.reset()
+            notifier.clearYemeniCornerNotification()
+            tawaf = tawafTracker.snapshot()
+            yemeniCompass = yemeniCompassTracker.snapshot()
+        }
+        selectedMode = mode
+        activeBannerMessage = nil
+        isYemeniBannerHighlighted = false
+        syncCompassLifecycle()
+        persist()
+    }
+
+    func returnToModeSelector() {
+        stopSimulator()
+        bannerTask?.cancel()
+        selectedMode = nil
+        activeBannerMessage = nil
+        isYemeniBannerHighlighted = false
+        syncCompassLifecycle()
+        persist()
+    }
+
+    func resetTawafOnly() {
+        stopSimulator()
+        tawafTracker.reset()
+        yemeniCompassTracker.reset()
+        notifier.clearYemeniCornerNotification()
+        bannerTask?.cancel()
+        tawaf = tawafTracker.snapshot()
+        yemeniCompass = yemeniCompassTracker.snapshot()
+        isYemeniBannerHighlighted = false
+        showBanner("Started a fresh Tawaf (Round 1 of 7)", isYemeni: false)
+        persist()
+    }
+
+    func finishTawafOnlyAndReturnHome() {
+        stopSimulator()
+        tawafTracker.reset()
+        yemeniCompassTracker.reset()
+        notifier.clearYemeniCornerNotification()
+        bannerTask?.cancel()
+        selectedMode = nil
+        tawaf = tawafTracker.snapshot()
+        yemeniCompass = yemeniCompassTracker.snapshot()
+        activeBannerMessage = nil
+        isYemeniBannerHighlighted = false
+        syncCompassLifecycle()
+        persist()
     }
 
     // MARK: - Navigation & Checklist
@@ -206,7 +275,7 @@ final class UmrahStore: ObservableObject {
     // MARK: - Magnetometer / Compass Heading Input for Yemeni Corner
 
     func onCompassHeading(_ headingDeg: Double, timestampMs: Int64? = nil) {
-        guard currentStep.stepType == .tawafCounter else { return }
+        guard isTawafActive else { return }
         let ts = timestampMs ?? clockMs()
         let events = yemeniCompassTracker.onHeadingUpdate(headingDeg, timestampMs: ts)
         var shouldPersist = false
@@ -437,16 +506,13 @@ final class UmrahStore: ObservableObject {
     }
 
     func onLocationFix(_ fix: LocationFix) {
-        switch currentStep.stepType {
-        case .tawafCounter:
+        if isTawafActive {
             handleTawafFix(fix)
-        case .saiCounter:
+        } else if isSaiActive {
             handleSaiFix(fix)
-        case .standard:
-            if currentStep.id == "step_tawaf_prep" {
-                _ = tawafTracker.onLocationUpdate(fix)
-                tawaf = tawafTracker.snapshot()
-            }
+        } else if selectedMode == .umrah && currentStep.id == "step_tawaf_prep" {
+            _ = tawafTracker.onLocationUpdate(fix)
+            tawaf = tawafTracker.snapshot()
         }
     }
 
@@ -518,8 +584,10 @@ final class UmrahStore: ObservableObject {
 
     private func startSimulator() {
         simulatorTask?.cancel()
-        if currentStep.stepType == .standard,
-           let tawafIdx = steps.firstIndex(where: { $0.stepType == .tawafCounter }) {
+        if selectedMode == nil {
+            selectedMode = .tawafOnly
+        } else if selectedMode == .umrah && !isTawafActive && !isSaiActive,
+                  let tawafIdx = steps.firstIndex(where: { $0.stepType == .tawafCounter }) {
             currentStepIndex = tawafIdx
         }
 
@@ -538,8 +606,7 @@ final class UmrahStore: ObservableObject {
             var saiForward = true
 
             while !Task.isCancelled {
-                let activeType = self.currentStep.stepType
-                if activeType == .tawafCounter {
+                if self.isTawafActive {
                     if self.tawaf.isComplete {
                         self.stopSimulator()
                         break
@@ -555,7 +622,7 @@ final class UmrahStore: ObservableObject {
                     self.handleTawafFix(fix)
                     tawafAngle = (tawafAngle + 15.0).truncatingRemainder(dividingBy: 360.0)
                     simTime += 2500
-                } else if activeType == .saiCounter {
+                } else if self.isSaiActive {
                     if self.sai.isComplete {
                         self.stopSimulator()
                         break
@@ -621,6 +688,7 @@ final class UmrahStore: ObservableObject {
     private func persist() {
         store.save(
             PersistedUmrahState(
+                selectedMode: selectedMode,
                 currentStepIndex: currentStepIndex,
                 checkedItemIds: Array(checkedItemIds),
                 tawafCompletedRounds: tawaf.completedRounds,
@@ -642,6 +710,7 @@ final class UmrahStore: ObservableObject {
             tawafTracker.reset()
             yemeniCompassTracker.reset()
             saiTracker.reset()
+            selectedMode = nil
             currentStepIndex = 0
             checkedItemIds = []
             darkMode = false
@@ -655,8 +724,23 @@ final class UmrahStore: ObservableObject {
         if let dark = env["UMRAH_DEMO_DARK"], dark == "1" {
             darkMode = true
         }
+        if let modeStr = env["UMRAH_DEMO_MODE"] {
+            switch modeStr {
+            case "tawaf": selectedMode = .tawafOnly
+            case "umrah": selectedMode = .umrah
+            case "selector": selectedMode = nil
+            default: break
+            }
+        }
         if let stepStr = env["UMRAH_DEMO_STEP"], let stepNum = Int(stepStr) {
+            if selectedMode == nil && env["UMRAH_DEMO_MODE"] == nil {
+                selectedMode = .umrah
+            }
             currentStepIndex = max(0, min(steps.count - 1, stepNum - 1))
+        }
+        if env["UMRAH_DEMO_TAWAF_COMPLETE"] == "1" {
+            tawafTracker.onManualRoundSet(7, nowMs: clockMs())
+            tawaf = tawafTracker.snapshot()
         }
         if env["UMRAH_DEMO_YEMENI"] == "1" {
             _ = yemeniCompassTracker.onHeadingUpdate(45.0, timestampMs: clockMs())

@@ -1,6 +1,7 @@
 import Foundation
 
 struct PersistedUmrahState: Codable, Equatable {
+    var selectedMode: AppMode? = nil
     var currentStepIndex: Int = 0
     var checkedItemIds: [String] = []
     var tawafCompletedRounds: Int = 0
@@ -14,12 +15,13 @@ struct PersistedUmrahState: Codable, Equatable {
     var compassAutoRoundCounter: Bool = true
 
     enum CodingKeys: String, CodingKey {
-        case currentStepIndex, checkedItemIds, tawafCompletedRounds, saiCompletedLaps,
+        case selectedMode, currentStepIndex, checkedItemIds, tawafCompletedRounds, saiCompletedLaps,
              calibratedYemeniCorner, madhhab, gender, darkMode, showTransliteration,
              keepScreenOn, compassAutoRoundCounter
     }
 
     init(
+        selectedMode: AppMode? = nil,
         currentStepIndex: Int = 0,
         checkedItemIds: [String] = [],
         tawafCompletedRounds: Int = 0,
@@ -32,6 +34,7 @@ struct PersistedUmrahState: Codable, Equatable {
         keepScreenOn: Bool = true,
         compassAutoRoundCounter: Bool = true
     ) {
+        self.selectedMode = selectedMode
         self.currentStepIndex = currentStepIndex
         self.checkedItemIds = checkedItemIds
         self.tawafCompletedRounds = tawafCompletedRounds
@@ -47,6 +50,7 @@ struct PersistedUmrahState: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        selectedMode = try c.decodeIfPresent(AppMode.self, forKey: .selectedMode)
         currentStepIndex = try c.decodeIfPresent(Int.self, forKey: .currentStepIndex) ?? 0
         checkedItemIds = try c.decodeIfPresent([String].self, forKey: .checkedItemIds) ?? []
         tawafCompletedRounds = try c.decodeIfPresent(Int.self, forKey: .tawafCompletedRounds) ?? 0

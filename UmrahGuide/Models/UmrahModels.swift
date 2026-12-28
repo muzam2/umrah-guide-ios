@@ -1,5 +1,10 @@
 import Foundation
 
+enum AppMode: String, Codable, Equatable {
+    case umrah
+    case tawafOnly
+}
+
 enum UmrahPhase: String, CaseIterable, Codable {
     case ihram = "Ihram"
     case entering = "Entering Makkah"

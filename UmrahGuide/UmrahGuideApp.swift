@@ -7,23 +7,34 @@ struct UmrahGuideApp: App {
 
     var body: some Scene {
         WindowGroup {
-            UmrahWorkflowView(store: store)
-                .preferredColorScheme(store.darkMode ? .dark : .light)
-                .onChange(of: store.keepScreenOn) { _, _ in
-                    updateIdleTimer()
+            Group {
+                switch store.selectedMode {
+                case nil:
+                    ModeSelectorView(store: store)
+                case .tawafOnly:
+                    TawafOnlyView(store: store)
+                case .umrah:
+                    UmrahWorkflowView(store: store)
                 }
-                .onChange(of: store.currentStepIndex) { _, _ in
-                    updateIdleTimer()
-                }
-                .onAppear {
-                    updateIdleTimer()
-                }
+            }
+            .preferredColorScheme(store.darkMode ? .dark : .light)
+            .onChange(of: store.keepScreenOn) { _, _ in
+                updateIdleTimer()
+            }
+            .onChange(of: store.currentStepIndex) { _, _ in
+                updateIdleTimer()
+            }
+            .onChange(of: store.selectedMode) { _, _ in
+                updateIdleTimer()
+            }
+            .onAppear {
+                updateIdleTimer()
+            }
         }
     }
 
     private func updateIdleTimer() {
-        let isCounterStep = store.currentStep.stepType == .tawafCounter ||
-            store.currentStep.stepType == .saiCounter
-        UIApplication.shared.isIdleTimerDisabled = store.keepScreenOn && isCounterStep
+        let isCounterActive = store.isTawafActive || store.isSaiActive
+        UIApplication.shared.isIdleTimerDisabled = store.keepScreenOn && isCounterActive
     }
 }

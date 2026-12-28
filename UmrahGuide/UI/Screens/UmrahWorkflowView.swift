@@ -50,43 +50,18 @@ struct UmrahWorkflowView: View {
                                 .foregroundColor(palette.textSecondary)
                         }
 
-                        // Surface Rabbana atina immediately at the top while at the Yemeni Corner
-                        // with a quick one-tap Complete Round button so the pilgrim never needs to scroll.
-                        if step.stepType == .tawafCounter && store.yemeniCompass.isYemeniDuaActive,
-                           let yemeniDua = step.duas.first(where: { $0.id == "dua_yemeni_corner" }) {
-                            VStack(spacing: 10) {
-                                DuaCardView(
-                                    dua: yemeniDua,
-                                    palette: palette,
-                                    showTransliteration: store.showTransliteration,
-                                    highlighted: true,
-                                    badgeText: "Recite Until Black Stone · Yemeni Corner"
-                                )
-                                Button {
-                                    store.incrementTawafRound()
-                                } label: {
-                                    Text("Reached Black Stone · Complete Round \(store.tawaf.activeRoundNumber)")
-                                        .font(.body.weight(.semibold))
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 48)
-                                        .background(palette.primary)
-                                        .foregroundColor(palette.onPrimary)
-                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("quick_complete_tawaf_round_button")
-                            }
-                        }
-
-                        // Counter card for Tawaf or Sa'i
+                        // Counter module for Tawaf or Sa'i
                         switch step.stepType {
                         case .tawafCounter:
-                            TawafTrackerCardView(
+                            TawafModuleView(
                                 snapshot: store.tawaf,
                                 yemeniCompass: store.yemeniCompass,
+                                yemeniDua: step.duas.first(where: { $0.id == "dua_yemeni_corner" }),
                                 madhhab: store.madhhab,
                                 gender: store.gender,
                                 palette: palette,
+                                showTransliteration: store.showTransliteration,
+                                isStandaloneMode: false,
                                 isGpsEnabled: store.isGpsTrackingEnabled,
                                 isSimulatorRunning: store.isSimulatorRunning,
                                 onToggleGps: { store.toggleGpsTracking() },
@@ -197,6 +172,18 @@ struct UmrahWorkflowView: View {
 
     private var topHeader: some View {
         HStack {
+            Button {
+                store.returnToModeSelector()
+            } label: {
+                Image(systemName: "house")
+                    .font(.headline)
+                    .foregroundColor(palette.textPrimary)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mode Selector")
+            .accessibilityIdentifier("umrah_home_modes_button")
+
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.phase.displayName.uppercased())
                     .font(.caption.weight(.semibold))
