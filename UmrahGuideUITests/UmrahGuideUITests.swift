@@ -31,10 +31,15 @@ final class UmrahGuideUITests: XCTestCase {
         XCTAssertTrue(app.buttons["select_tawaf_only_button"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["select_complete_umrah_button"].exists)
 
-        // 0b. Enter standalone Tawaf Only mode -> verify it runs Tawaf & ends cleanly at Tawaf
+        // 0b. Enter standalone Tawaf Only mode -> starts on Step 1 of 2 (Prepare & Begin Tawaf)
         app.buttons["select_tawaf_only_button"].tap()
         XCTAssertTrue(app.staticTexts["TAWAF ONLY"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Round 1 of 7"].exists)
+        XCTAssertTrue(app.staticTexts["Prepare & Begin Tawaf"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Tawaf Intention (Niyyah)"].waitForExistence(timeout: 4))
+        app.buttons["tawaf_only_next_rounds_button"].tap()
+
+        // Step 2 of 2: Tawaf 7 Circuits -> ends cleanly at Tawaf
+        XCTAssertTrue(app.staticTexts["Round 1 of 7"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["next_step_button"].exists)
         for _ in 1...7 {
             scrollToAndTap(app.buttons["complete_tawaf_round_button"], in: app)

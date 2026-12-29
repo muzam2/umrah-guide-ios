@@ -6,6 +6,7 @@ final class UmrahStore: ObservableObject {
     let steps: [UmrahStep] = UmrahGuideContent.steps
 
     @Published var selectedMode: AppMode? = nil
+    @Published var tawafOnlyStepIndex: Int = 0
     @Published var currentStepIndex: Int = 0
     @Published var checkedItemIds: Set<String> = []
     @Published var tawaf: TawafTrackerSnapshot = TawafTrackerSnapshot()
@@ -110,12 +111,17 @@ final class UmrahStore: ObservableObject {
         steps[max(0, min(steps.count - 1, currentStepIndex))]
     }
 
+    var tawafPrepStep: UmrahStep {
+        steps.first(where: { $0.id == "step_tawaf_prep" }) ?? steps[0]
+    }
+
     var tawafStep: UmrahStep {
         steps.first(where: { $0.stepType == .tawafCounter }) ?? steps[0]
     }
 
     var isTawafActive: Bool {
-        selectedMode == .tawafOnly || (selectedMode == .umrah && currentStep.stepType == .tawafCounter)
+        (selectedMode == .tawafOnly && tawafOnlyStepIndex == 1) ||
+            (selectedMode == .umrah && currentStep.stepType == .tawafCounter)
     }
 
     var isSaiActive: Bool {
@@ -151,11 +157,22 @@ final class UmrahStore: ObservableObject {
             tawaf = tawafTracker.snapshot()
             yemeniCompass = yemeniCompassTracker.snapshot()
         }
+        let tawafSnap = tawafTracker.snapshot()
         selectedMode = mode
+        tawafOnlyStepIndex = (mode == .tawafOnly && tawafSnap.completedRounds >= 1 && tawafSnap.completedRounds <= 6) ? 1 : 0
         activeBannerMessage = nil
         isYemeniBannerHighlighted = false
         syncCompassLifecycle()
         persist()
+    }
+
+    func setTawafOnlyStep(_ index: Int) {
+        let clamped = max(0, min(1, index))
+        if clamped == 0 && isSimulatorRunning {
+            stopSimulator()
+        }
+        tawafOnlyStepIndex = clamped
+        syncCompassLifecycle()
     }
 
     func returnToModeSelector() {
@@ -174,10 +191,12 @@ final class UmrahStore: ObservableObject {
         yemeniCompassTracker.reset()
         notifier.clearYemeniCornerNotification()
         bannerTask?.cancel()
+        tawafOnlyStepIndex = 0
         tawaf = tawafTracker.snapshot()
         yemeniCompass = yemeniCompassTracker.snapshot()
         isYemeniBannerHighlighted = false
-        showBanner("Started a fresh Tawaf (Round 1 of 7)", isYemeni: false)
+        syncCompassLifecycle()
+        showBanner("Started a fresh Tawaf", isYemeni: false)
         persist()
     }
 
@@ -188,6 +207,7 @@ final class UmrahStore: ObservableObject {
         notifier.clearYemeniCornerNotification()
         bannerTask?.cancel()
         selectedMode = nil
+        tawafOnlyStepIndex = 0
         tawaf = tawafTracker.snapshot()
         yemeniCompass = yemeniCompassTracker.snapshot()
         activeBannerMessage = nil
@@ -510,7 +530,8 @@ final class UmrahStore: ObservableObject {
             handleTawafFix(fix)
         } else if isSaiActive {
             handleSaiFix(fix)
-        } else if selectedMode == .umrah && currentStep.id == "step_tawaf_prep" {
+        } else if (selectedMode == .tawafOnly && tawafOnlyStepIndex == 0) ||
+                    (selectedMode == .umrah && currentStep.id == "step_tawaf_prep") {
             _ = tawafTracker.onLocationUpdate(fix)
             tawaf = tawafTracker.snapshot()
         }
@@ -586,6 +607,9 @@ final class UmrahStore: ObservableObject {
         simulatorTask?.cancel()
         if selectedMode == nil {
             selectedMode = .tawafOnly
+            tawafOnlyStepIndex = 1
+        } else if selectedMode == .tawafOnly && tawafOnlyStepIndex == 0 {
+            tawafOnlyStepIndex = 1
         } else if selectedMode == .umrah && !isTawafActive && !isSaiActive,
                   let tawafIdx = steps.firstIndex(where: { $0.stepType == .tawafCounter }) {
             currentStepIndex = tawafIdx
@@ -726,7 +750,12 @@ final class UmrahStore: ObservableObject {
         }
         if let modeStr = env["UMRAH_DEMO_MODE"] {
             switch modeStr {
-            case "tawaf": selectedMode = .tawafOnly
+            case "tawaf_prep":
+                selectedMode = .tawafOnly
+                tawafOnlyStepIndex = 0
+            case "tawaf":
+                selectedMode = .tawafOnly
+                tawafOnlyStepIndex = 1
             case "umrah": selectedMode = .umrah
             case "selector": selectedMode = nil
             default: break

@@ -27,6 +27,9 @@ struct UmrahGuideApp: App {
             .onChange(of: store.selectedMode) { _, _ in
                 updateIdleTimer()
             }
+            .onChange(of: store.tawafOnlyStepIndex) { _, _ in
+                updateIdleTimer()
+            }
             .onAppear {
                 updateIdleTimer()
             }

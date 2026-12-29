@@ -142,10 +142,16 @@ jobs:
           xcrun simctl io "$UDID" screenshot "shots/00-mode-selector.png"
 
           SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
+          SIMCTL_CHILD_UMRAH_DEMO_MODE=tawaf_prep \
+            xcrun simctl launch --terminate-running-process "$UDID" com.muzam2.umrahguide
+          sleep 3
+          xcrun simctl io "$UDID" screenshot "shots/08a-tawaf-only-prep.png"
+
+          SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
           SIMCTL_CHILD_UMRAH_DEMO_MODE=tawaf \
             xcrun simctl launch --terminate-running-process "$UDID" com.muzam2.umrahguide
           sleep 3
-          xcrun simctl io "$UDID" screenshot "shots/08-tawaf-only.png"
+          xcrun simctl io "$UDID" screenshot "shots/08b-tawaf-only-rounds.png"
 
           SIMCTL_CHILD_UMRAH_RESET_ON_LAUNCH=1 \
           SIMCTL_CHILD_UMRAH_DEMO_MODE=tawaf \

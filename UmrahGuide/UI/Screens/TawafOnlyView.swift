@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// Standalone Tawaf Only screen: embeds the reusable `TawafModuleView` and ends cleanly
-/// once all 7 circuits are complete (does not advance to Sa'i or Halq/Taqsir).
+/// Standalone Tawaf Only 2-step screen:
+/// - Step 1 of 2: Prepare & Begin Tawaf (Wudu, Black Stone alignment, Tawaf Niyyah, 1st Istilam)
+/// - Step 2 of 2: Tawaf (7 Circuits) embedding the reusable `TawafModuleView`
+/// Ends cleanly once all 7 circuits are complete (does not advance to Sa'i or Halq/Taqsir).
 struct TawafOnlyView: View {
     @ObservedObject var store: UmrahStore
     @State private var showSupplicationsSheet = false
@@ -12,12 +14,29 @@ struct TawafOnlyView: View {
         store.darkMode ? .dark : .light
     }
 
+    private var isPrepStep: Bool {
+        store.tawafOnlyStepIndex == 0
+    }
+
+    private var prepStep: UmrahStep {
+        store.tawafPrepStep
+    }
+
     private var tawafStep: UmrahStep {
         store.tawafStep
     }
 
+    private var activeStep: UmrahStep {
+        isPrepStep ? prepStep : tawafStep
+    }
+
     private var tawafProgress: Double {
-        max(0.0, min(1.0, Double(store.tawaf.completedRounds) / 7.0))
+        if isPrepStep { return 1.0 / 8.0 }
+        return max(0.0, min(1.0, Double(1 + store.tawaf.completedRounds) / 8.0))
+    }
+
+    private var standalonePrepChecklist: [ChecklistItem] {
+        prepStep.checklist.filter { $0.id != "tprep_idtiba" && $0.id != "tprep_stop_talbiyah" }
     }
 
     var body: some View {
@@ -35,60 +54,103 @@ struct TawafOnlyView: View {
             }
             .frame(height: 3)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let banner = store.activeBannerMessage, !banner.isEmpty {
-                        bannerView(message: banner, isYemeni: store.isYemeniBannerHighlighted)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Color.clear.frame(height: 0).id("tawaf_only_top")
+
+                        if let banner = store.activeBannerMessage, !banner.isEmpty {
+                            bannerView(message: banner, isYemeni: store.isYemeniBannerHighlighted)
+                        }
+
+                        if isPrepStep {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(prepStep.title)
+                                    .font(.title2.weight(.semibold))
+                                    .foregroundColor(palette.textPrimary)
+                                Text(prepStep.summary)
+                                    .font(.subheadline)
+                                    .foregroundColor(palette.textSecondary)
+                            }
+
+                            ForEach(prepStep.duas) { dua in
+                                DuaCardView(
+                                    dua: dua,
+                                    palette: palette,
+                                    showTransliteration: store.showTransliteration
+                                )
+                            }
+
+                            if !standalonePrepChecklist.isEmpty {
+                                prepChecklistCard
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Tawaf (7 Circuits)")
+                                    .font(.title2.weight(.semibold))
+                                    .foregroundColor(palette.textPrimary)
+                                Text("Walk 7 anti-clockwise circuits keeping the Kaaba on your left. Calibrate the Yemeni Corner on Round 1 for compass alerts on Rounds 2–7.")
+                                    .font(.subheadline)
+                                    .foregroundColor(palette.textSecondary)
+                            }
+
+                            TawafModuleView(
+                                snapshot: store.tawaf,
+                                yemeniCompass: store.yemeniCompass,
+                                yemeniDua: tawafStep.duas.first(where: { $0.id == "dua_yemeni_corner" }),
+                                madhhab: store.madhhab,
+                                gender: store.gender,
+                                palette: palette,
+                                showTransliteration: store.showTransliteration,
+                                isStandaloneMode: true,
+                                isGpsEnabled: store.isGpsTrackingEnabled,
+                                isSimulatorRunning: store.isSimulatorRunning,
+                                onToggleGps: { store.toggleGpsTracking() },
+                                onToggleCompassRounds: { store.toggleCompassAutoRoundCounter() },
+                                onIncrementRound: { store.incrementTawafRound() },
+                                onDecrementRound: { store.decrementTawafRound() },
+                                onCalibrateYemeni: { store.calibrateYemeniCorner() },
+                                onAtYemeniThisRound: { store.markAtYemeniCornerThisRound() },
+                                onClearYemeni: { store.clearYemeniCalibration() },
+                                onOpenSupplications: { showSupplicationsSheet = true },
+                                onResetStandaloneTawaf: { store.resetTawafOnly() },
+                                onFinishStandaloneTawaf: { store.finishTawafOnlyAndReturnHome() }
+                            )
+
+                            ForEach(tawafStep.duas.filter { $0.id != "dua_yemeni_corner" }) { dua in
+                                DuaCardView(
+                                    dua: dua,
+                                    palette: palette,
+                                    showTransliteration: store.showTransliteration
+                                )
+                            }
+                        }
+
+                        if let note = activeStep.madhhabNote(store.madhhab, store.gender), !note.isEmpty {
+                            Text(note)
+                                .font(.footnote)
+                                .foregroundColor(palette.textSecondary)
+                                .padding(14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(palette.surfaceVariant)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+
+                        if !activeStep.guidanceNotes.isEmpty {
+                            guidanceNotesCard
+                        }
+
+                        Spacer(minLength: 16)
                     }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Tawaf (7 Circuits)")
-                            .font(.title2.weight(.semibold))
-                            .foregroundColor(palette.textPrimary)
-                        Text("Walk 7 anti-clockwise circuits keeping the Kaaba on your left. Calibrate the Yemeni Corner on Round 1 for compass alerts on Rounds 2–7.")
-                            .font(.subheadline)
-                            .foregroundColor(palette.textSecondary)
-                    }
-
-                    TawafModuleView(
-                        snapshot: store.tawaf,
-                        yemeniCompass: store.yemeniCompass,
-                        yemeniDua: tawafStep.duas.first(where: { $0.id == "dua_yemeni_corner" }),
-                        madhhab: store.madhhab,
-                        gender: store.gender,
-                        palette: palette,
-                        showTransliteration: store.showTransliteration,
-                        isStandaloneMode: true,
-                        isGpsEnabled: store.isGpsTrackingEnabled,
-                        isSimulatorRunning: store.isSimulatorRunning,
-                        onToggleGps: { store.toggleGpsTracking() },
-                        onToggleCompassRounds: { store.toggleCompassAutoRoundCounter() },
-                        onIncrementRound: { store.incrementTawafRound() },
-                        onDecrementRound: { store.decrementTawafRound() },
-                        onCalibrateYemeni: { store.calibrateYemeniCorner() },
-                        onAtYemeniThisRound: { store.markAtYemeniCornerThisRound() },
-                        onClearYemeni: { store.clearYemeniCalibration() },
-                        onOpenSupplications: { showSupplicationsSheet = true },
-                        onResetStandaloneTawaf: { store.resetTawafOnly() },
-                        onFinishStandaloneTawaf: { store.finishTawafOnlyAndReturnHome() }
-                    )
-
-                    ForEach(tawafStep.duas.filter { $0.id != "dua_yemeni_corner" }) { dua in
-                        DuaCardView(
-                            dua: dua,
-                            palette: palette,
-                            showTransliteration: store.showTransliteration
-                        )
-                    }
-
-                    if !tawafStep.guidanceNotes.isEmpty {
-                        guidanceNotesCard
-                    }
-
-                    Spacer(minLength: 16)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 16)
+                .onChange(of: store.tawafOnlyStepIndex) { _, _ in
+                    notesExpanded = false
+                    withAnimation {
+                        proxy.scrollTo("tawaf_only_top", anchor: .top)
+                    }
+                }
             }
 
             bottomBar
@@ -112,7 +174,7 @@ struct TawafOnlyView: View {
             Button {
                 store.returnToModeSelector()
             } label: {
-                Image(systemName: "chevron.left")
+                Image(systemName: "house")
                     .font(.headline)
                     .foregroundColor(palette.textPrimary)
                     .frame(width: 36, height: 36)
@@ -126,9 +188,13 @@ struct TawafOnlyView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundColor(palette.primary)
                     .tracking(0.5)
-                Text(store.tawaf.isComplete ? "Tawaf Complete (7/7)" : "7 Circuits Around the Kaaba")
-                    .font(.headline)
-                    .foregroundColor(palette.textPrimary)
+                Text(
+                    isPrepStep
+                        ? "Step 1 of 2 · Prepare & Begin"
+                        : (store.tawaf.isComplete ? "Step 2 of 2 · Tawaf Complete" : "Step 2 of 2 · 7 Circuits")
+                )
+                .font(.headline)
+                .foregroundColor(palette.textPrimary)
             }
 
             Spacer()
@@ -160,6 +226,61 @@ struct TawafOnlyView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(palette.background)
+    }
+
+    private var prepChecklistCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("CHECKLIST BEFORE STARTING")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(palette.primary)
+                .tracking(0.5)
+                .padding(.bottom, 4)
+
+            ForEach(Array(standalonePrepChecklist.enumerated()), id: \.element.id) { idx, item in
+                let checked = store.checkedItemIds.contains(item.id)
+                Button {
+                    store.toggleChecklistItem(item.id)
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: checked ? "checkmark.square.fill" : "square")
+                            .font(.title3)
+                            .foregroundColor(checked ? palette.primary : palette.textSecondary)
+                            .padding(.top, 1)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.text)
+                                .font(.subheadline)
+                                .strikethrough(checked)
+                                .foregroundColor(checked ? palette.textSecondary : palette.textPrimary)
+                                .multilineTextAlignment(.leading)
+
+                            if let sub = item.subtitle, !sub.isEmpty {
+                                Text(sub)
+                                    .font(.caption)
+                                    .foregroundColor(palette.textSecondary)
+                                    .multilineTextAlignment(.leading)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+
+                if idx < standalonePrepChecklist.count - 1 {
+                    Divider()
+                        .overlay(palette.outline.opacity(0.5))
+                        .padding(.leading, 32)
+                }
+            }
+        }
+        .padding(16)
+        .background(palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(palette.outline, lineWidth: 1)
+        )
     }
 
     private func bannerView(message: String, isYemeni: Bool) -> some View {
@@ -198,7 +319,7 @@ struct TawafOnlyView: View {
                 }
             } label: {
                 HStack {
-                    Text("Tawaf Guidance & Notes (\(tawafStep.guidanceNotes.count))")
+                    Text("Guidance & Notes (\(activeStep.guidanceNotes.count))")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(palette.textPrimary)
                     Spacer()
@@ -214,7 +335,7 @@ struct TawafOnlyView: View {
             if notesExpanded {
                 Divider().overlay(palette.outline.opacity(0.6))
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(tawafStep.guidanceNotes.enumerated()), id: \.offset) { _, note in
+                    ForEach(Array(activeStep.guidanceNotes.enumerated()), id: \.offset) { _, note in
                         Text("• \(note)")
                             .font(.footnote)
                             .foregroundColor(palette.textSecondary)
@@ -235,7 +356,40 @@ struct TawafOnlyView: View {
         VStack(spacing: 0) {
             Divider().overlay(palette.outline)
             HStack(spacing: 10) {
-                if store.tawaf.isComplete {
+                if isPrepStep {
+                    Button {
+                        store.returnToModeSelector()
+                    } label: {
+                        Text("Modes")
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .frame(height: 50)
+                            .foregroundColor(palette.textPrimary)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(palette.outline, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        store.setTawafOnlyStep(1)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("Next: Tawaf (7 Rounds)")
+                                .font(.body.weight(.semibold))
+                            Image(systemName: "arrow.right")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(palette.primary)
+                        .foregroundColor(palette.onPrimary)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tawaf_only_next_rounds_button")
+                } else if store.tawaf.isComplete {
                     Button {
                         store.resetTawafOnly()
                     } label: {
@@ -266,12 +420,11 @@ struct TawafOnlyView: View {
                     .accessibilityIdentifier("finish_tawaf_only_button")
                 } else {
                     Button {
-                        store.returnToModeSelector()
+                        store.setTawafOnlyStep(0)
                     } label: {
-                        Text("Modes")
-                            .font(.body.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .frame(height: 50)
+                        Image(systemName: "arrow.left")
+                            .font(.headline)
+                            .frame(width: 50, height: 50)
                             .foregroundColor(palette.textPrimary)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -279,6 +432,7 @@ struct TawafOnlyView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Back to Prepare & Begin Tawaf")
 
                     Button {
                         showSupplicationsSheet = true

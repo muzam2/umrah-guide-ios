@@ -124,11 +124,17 @@ final class UmrahStoreTests: XCTestCase {
         XCTAssertNil(store.selectedMode)
         XCTAssertFalse(store.isTawafActive)
 
-        // Select Tawaf Only -> activates standalone Tawaf compass immediately
+        // Select Tawaf Only -> starts on Step 1 of 2 (Prepare & Begin Tawaf)
         store.selectMode(.tawafOnly)
         XCTAssertEqual(store.selectedMode, .tawafOnly)
-        XCTAssertTrue(store.isTawafActive)
+        XCTAssertEqual(store.tawafOnlyStepIndex, 0)
+        XCTAssertFalse(store.isTawafActive)
         XCTAssertFalse(store.isSaiActive)
+
+        // Advance to Step 2 of 2 (Tawaf 7 Circuits) -> activates magnetometer compass immediately
+        store.setTawafOnlyStep(1)
+        XCTAssertEqual(store.tawafOnlyStepIndex, 1)
+        XCTAssertTrue(store.isTawafActive)
 
         // Magnetometer Yemeni Corner works identically inside Tawaf Only mode
         store.onCompassHeading(45.0, timestampMs: nowMs)
